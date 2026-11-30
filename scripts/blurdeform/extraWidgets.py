@@ -9,7 +9,7 @@ from typing import ClassVar
 
 
 def getQTObject() -> QtWidgets.QMainWindow | QtWidgets.QDialog:
-    if not cmds.window("tmpWidgetsWindow", q=True, ex=True):
+    if not cmds.window("tmpWidgetsWindow", query=True, exists=True):
         cmds.window("tmpWidgetsWindow")
         cmds.formLayout("qtLayoutObjects")
     mayaWindow = rootWindow()
@@ -86,7 +86,7 @@ class SpinnerWidget(QtWidgets.QWidget):
         theWindowForQtObjects = getQTObject()
 
         cmds.setParent("tmpWidgetsWindow|qtLayoutObjects")
-        self.floatField = cmds.floatField(pre=precision, step=singleStep)
+        self.floatField = cmds.floatField(precision=precision, step=singleStep)
 
         self.theQtObject: QtWidgets.QWidget = theWindowForQtObjects.children()[-1]
 
@@ -203,8 +203,8 @@ class KeyFrameBtn(QtWidgets.QPushButton):
             self.prevPos = self.pos()
             self.prevTime = self.theTime
 
-            startpb = cmds.playbackOptions(q=True, minTime=True)
-            endpb = cmds.playbackOptions(q=True, maxTime=True)
+            startpb = cmds.playbackOptions(query=True, minTime=True)
+            endpb = cmds.playbackOptions(query=True, maxTime=True)
 
             self.startPos = self.theTimeSlider.width() / 100.0 * 0.5
             self.oneKeySize = (self.theTimeSlider.width() - self.startPos * 2.0) / (
@@ -278,8 +278,8 @@ class KeyFrameBtn(QtWidgets.QPushButton):
 
     def updatePosition(self, startPos=None, oneKeySize=None, start=None, end=None):
         if start is None or end is None:
-            start = cmds.playbackOptions(q=True, minTime=True)
-            end = cmds.playbackOptions(q=True, maxTime=True)
+            start = cmds.playbackOptions(query=True, minTime=True)
+            end = cmds.playbackOptions(query=True, maxTime=True)
 
         isVisible = self.theTime >= start and self.theTime <= end
         try:
@@ -352,8 +352,8 @@ class TheTimeSlider(QtWidgets.QWidget):
         listKeys.reverse()
         theTimeSlider_width = self.width()
 
-        start = cmds.playbackOptions(q=True, minTime=True)
-        end = cmds.playbackOptions(q=True, maxTime=True)
+        start = cmds.playbackOptions(query=True, minTime=True)
+        end = cmds.playbackOptions(query=True, maxTime=True)
         startPos = theTimeSlider_width / 100.0 * 0.5
         oneKeySize = (theTimeSlider_width - startPos * 2.0) / (end - start + 1.0)
 
@@ -376,12 +376,12 @@ class TheTimeSlider(QtWidgets.QWidget):
         cmds.setParent("tmpWidgetsWindow|qtLayoutObjects")
         cmds.timePort(
             "skinFixingTimePort",
-            w=10,
-            h=20,
+            width=10,
+            height=20,
             snap=True,
             globalTime=True,
             enableBackground=True,
-            bgc=[0.5, 0.5, 0.6],
+            backgroundColor=[0.5, 0.5, 0.6],
         )
         self.theTimePort: QtWidgets.QWidget = theWindowForQtObjects.children()[-1]
 
@@ -403,7 +403,7 @@ class WaitCursorCtxt:
             cmds.refresh(suspend=True)
 
     def __exit__(self, exc_type, exc_val, exc_tb):
-        if cmds.waitCursor(q=True, state=True):
+        if cmds.waitCursor(query=True, state=True):
             cmds.waitCursor(state=False)
         if self.suspendRefresh:
             cmds.refresh(suspend=False)
@@ -426,7 +426,7 @@ class MayaProgressBar:
         if self.frontWindow:
             self.wind = cmds.window(title=self.status, resizeToFitChildren=True)
             cmds.columnLayout()
-            self.progressBar.append(cmds.progressBar(w=300))
+            self.progressBar.append(cmds.progressBar(width=300))
             cmds.showWindow(self.wind)
         else:
             self.wind = None
@@ -442,7 +442,7 @@ class MayaProgressBar:
             cmds.progressBar(prg, **progressStartKwargs)
             # Fix for hanging previous progress (force cancel it and restart)
             if cmds.progressBar(prg, query=True, isCancelled=True):
-                cmds.progressBar(prg, e=1, endProgress=True)
+                cmds.progressBar(prg, edit=True, endProgress=True)
                 cmds.progressBar(prg, **progressStartKwargs)
 
         if self.QTprogress:
@@ -455,16 +455,16 @@ class MayaProgressBar:
 
     def setStatus(self, s):
         for prg in self.progressBar:
-            cmds.progressBar(prg, e=1, status=s)
+            cmds.progressBar(prg, edit=True, status=s)
         if self.wind:
-            cmds.window(self.wind, e=True, title=s)
+            cmds.window(self.wind, edit=True, title=s)
 
     def update(self):
         self.index += 1
         if self.QTprogress:
             self.QTprogress.setValue(self.index)
         for prg in self.progressBar:
-            cmds.progressBar(prg, e=1, step=1)
+            cmds.progressBar(prg, edit=True, step=1)
         if cmds.progressBar(self.progressBar[0], query=True, isCancelled=True):
             cmds.warning("Process interrupted!!")
             return False
@@ -477,7 +477,7 @@ class MayaProgressBar:
         result = f"{h} hours {m} mins {s} secs".format(*timeRes)
         print(f"{self.status} executed in {result} [{completionTime:.2f} secs]")
         for prg in self.progressBar:
-            cmds.progressBar(prg, e=1, endProgress=True)
+            cmds.progressBar(prg, edit=True, endProgress=True)
         if self.wind:
             cmds.deleteUI(self.wind)
 

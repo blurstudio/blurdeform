@@ -29,7 +29,7 @@ class StoreXml(QtWidgets.QDialog):
         with extraWidgets.toggleBlockSignals([self.uiXmlStoreFile]):
             self.uiXmlStoreFile.setFilePath("")
 
-        sceneName = cmds.file(q=True, sceneName=True)
+        sceneName = cmds.file(query=True, sceneName=True)
         splt = sceneName.split("/")
         startDir = "/".join(splt[:-1])
         self.uiXmlStoreFile._defaultLocation = startDir
@@ -64,7 +64,9 @@ class StoreXml(QtWidgets.QDialog):
             blurNodes = [blurNodes]
         for blurNode in blurNodes:
             dicVal = {"blurNode": blurNode}
-            posesIndices = list(map(int, cmds.getAttr(blurNode + ".poses", mi=True)))
+            posesIndices = list(
+                map(int, cmds.getAttr(blurNode + ".poses", multiIndices=True))
+            )
 
             theParent = self.parentWindow.getGeom(blurNode, transform=True)
 
@@ -77,7 +79,7 @@ class StoreXml(QtWidgets.QDialog):
                 )
                 listDeformationsIndices = cmds.getAttr(
                     "{blurNode}.poses[{indPose}].deformations".format(**dicVal),
-                    mi=True,
+                    multiIndices=True,
                 )
                 if not listDeformationsIndices:
                     continue
@@ -95,7 +97,7 @@ class StoreXml(QtWidgets.QDialog):
                             "{blurNode}.poses[{indPose}].deformations[{frameInd}].storedVectors".format(
                                 **dicVal
                             ),
-                            mi=True,
+                            multiIndices=True,
                         )
                         or []
                     )
@@ -106,7 +108,7 @@ class StoreXml(QtWidgets.QDialog):
                             "{blurNode}.poses[{indPose}].deformations[{frameInd}].storedVectors[{geoIndex}].multiVectorMovements".format(
                                 **dicVal
                             ),
-                            mi=True,
+                            multiIndices=True,
                         )
                         if vectorMovementsIndices:
                             break
@@ -217,7 +219,7 @@ class StoreXml(QtWidgets.QDialog):
         blurNodeMeshToIndex, geomSorted = self.blurInfo[theBlurNode]
         if geomSorted not in self.blurFileInfo:
             # try the first element
-            currentNbVerts = cmds.polyEvaluate(geomSorted, v=True)
+            currentNbVerts = cmds.polyEvaluate(geomSorted, vertex=True)
             if currentNbVerts in self.vertsToName:
                 storedName = self.vertsToName[currentNbVerts]
                 fileIndexToMesh = self.blurFileInfo[storedName]
@@ -236,7 +238,7 @@ class StoreXml(QtWidgets.QDialog):
             ]
             dicIndexFileToIndexNode[indexFile] = indexGeo
 
-        pses = cmds.getAttr(theBlurNode + ".poses", mi=True)
+        pses = cmds.getAttr(theBlurNode + ".poses", multiIndices=True)
         dicPoses = {}
         newInd = 0
         if pses:
@@ -288,7 +290,7 @@ class StoreXml(QtWidgets.QDialog):
                         cmds.connectAttr(
                             poseMatrixConn,
                             "{blurNode}.poses[{indPose}].poseMatrix".format(**dicVal),
-                            f=True,
+                            force=True,
                         )
                     except RuntimeError:
                         pass
@@ -301,7 +303,7 @@ class StoreXml(QtWidgets.QDialog):
             newFrameInd = 0
             listDeformationsIndices = cmds.getAttr(
                 "{blurNode}.poses[{indPose}].deformations".format(**dicVal),
-                mi=True,
+                multiIndices=True,
             )
             if listDeformationsIndices:
                 for logicalFrameIndex in listDeformationsIndices:
@@ -356,7 +358,8 @@ class StoreXml(QtWidgets.QDialog):
                         )
                     )
                     storedVectorsIndices = (
-                        cmds.getAttr(frameName + ".storedVectors", mi=True) or []
+                        cmds.getAttr(frameName + ".storedVectors", multiIndices=True)
+                        or []
                     )
                     for (
                         indexGeo

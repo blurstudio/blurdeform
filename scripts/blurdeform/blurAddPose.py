@@ -44,7 +44,7 @@ class BlurAddPose(Dialog):
             self.close()
 
     def getSelectedTransform(self):
-        selection = cmds.ls(sl=True, tr=True)
+        selection = cmds.ls(selection=True, transforms=True)
         if selection:
             self.uiTransformLE.setText(selection[0])
 

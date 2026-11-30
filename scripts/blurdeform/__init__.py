@@ -20,7 +20,7 @@ def runBlurDeformUI():
     global BLUR_DEFORM_UI
     global BLUR_DEFORM_UI_ROOT
 
-    if not cmds.pluginInfo("blurdeform", q=True, loaded=True):
+    if not cmds.pluginInfo("blurdeform", query=True, loaded=True):
         cmds.loadPlugin("blurdeform")
 
     # make and show the UI

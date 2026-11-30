@@ -56,7 +56,9 @@ class BlurDeformQueryMeshes(Dialog):
             self.uiMeshesLW.setHeaderHidden(False)
             self.uiMeshesLW.setColumnCount(2)
             self.uiMeshesLW.setHeaderLabels(["selection", "deformedMeshes"])
-            nbVtxOrig = [cmds.polyEvaluate(el, v=True) for el in self.addComboMeshes]
+            nbVtxOrig = [
+                cmds.polyEvaluate(el, vertex=True) for el in self.addComboMeshes
+            ]
             origName_nbOrigVtx = list(zip(self.addComboMeshes, nbVtxOrig))
 
         else:
@@ -80,7 +82,7 @@ class BlurDeformQueryMeshes(Dialog):
                 cb.addItems(self.addComboMeshes)
                 self.uiMeshesLW.setItemWidget(item, 1, cb)
 
-                nbVtx = cmds.polyEvaluate(nm, v=True)
+                nbVtx = cmds.polyEvaluate(nm, vertex=True)
                 lstOrigNm = [
                     origName
                     for origName, nbOrigVtx in origName_nbOrigVtx
