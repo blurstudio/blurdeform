@@ -27,9 +27,12 @@ def getUiFile(fileVar, subFolder="ui", uiName=None):
     uiFolder, filename = os.path.split(fileVar)
     if uiName is None:
         uiName = os.path.splitext(filename)[0]
+    uiName = uiName + ".ui"
+
     if subFolder:
-        uiFile = os.path.join(uiFolder, subFolder, uiName + ".ui")
-    return uiFile
+        uiFolder = os.path.join(uiFolder, subFolder)
+
+    return os.path.join(uiFolder, uiName)
 
 
 def clearPathSymbols(paths, keepers=None):
@@ -76,11 +79,12 @@ def clearPathSymbols(paths, keepers=None):
         except AttributeError:
             continue
 
-        packPath = os.path.normcase(os.path.normpath(packPath))
+        if isinstance(packPath, str):
+            packPath = os.path.normcase(os.path.normpath(packPath))
 
-        isEnvPackage = any(packPath.startswith(p) for p in paths)
-        if isEnvPackage:
-            sys.modules.pop(key)
+            isEnvPackage = any(packPath.startswith(p) for p in paths)
+            if isEnvPackage:
+                sys.modules.pop(key)
 
 
 def getIcon(iconName):
@@ -150,13 +154,6 @@ def rootWindow():
 
 
 def launchDialog(parent, dialogClass, instance, modal=True, instanced=True, **kwargs):
-    # if instanced:
-    #     if instance is None:
-    #         dlg = dialogClass(parent=parent)
-    #     else:# fails
-    #         dlg = instance
-    # else:
-    #     dlg = dialogClass(parent=parent)
     dlg = dialogClass(parent=parent, **kwargs)
 
     if modal:
@@ -165,6 +162,7 @@ def launchDialog(parent, dialogClass, instance, modal=True, instanced=True, **kw
         dlg.show()
         dlg.raise_()
         dlg.setWindowState(
-            dlg.windowState() & ~Qt.WindowState.WindowMinimized | Qt.WindowState.WindowActive
+            dlg.windowState() & ~Qt.WindowState.WindowMinimized
+            | Qt.WindowState.WindowActive
         )
     return dlg

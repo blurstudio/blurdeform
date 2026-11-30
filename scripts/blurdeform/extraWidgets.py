@@ -1,27 +1,33 @@
+from __future__ import annotations
 from contextlib import contextmanager
 import time
 import datetime
 from Qt import QtWidgets, QtCore, QtGui
 from .utils import rootWindow
 from maya import cmds, mel
+from typing import ClassVar
 
 
-def getQTObject():
+def getQTObject() -> QtWidgets.QMainWindow | QtWidgets.QDialog:
     if not cmds.window("tmpWidgetsWindow", q=True, ex=True):
         cmds.window("tmpWidgetsWindow")
         cmds.formLayout("qtLayoutObjects")
     mayaWindow = rootWindow()
+    if mayaWindow is None:
+        raise RuntimeError("Could not find the maya root window")
+    el = None
+    title = None
     for el in mayaWindow.children():
-        try:
+        if isinstance(el, QtWidgets.QWidget):
             title = el.windowTitle()
-        except Exception:
-            continue
         if title == "tmpWidgetsWindow":
             break
+    if el is None:
+        raise RuntimeError("Could not find the widgets window")
     return el
 
 
-class SettingVariable(object):
+class SettingVariable:
     def __init__(self, variableHolder, variableName, valueOn=True, valueOut=False):
         self.variableHolder = variableHolder
         self.variableName = variableName
@@ -82,7 +88,7 @@ class SpinnerWidget(QtWidgets.QWidget):
         cmds.setParent("tmpWidgetsWindow|qtLayoutObjects")
         self.floatField = cmds.floatField(pre=precision, step=singleStep)
 
-        self.theQtObject = theWindowForQtObjects.children()[-1]
+        self.theQtObject: QtWidgets.QWidget = theWindowForQtObjects.children()[-1]
 
         self.theQtObject.setParent(self)
         self.theSpinner.lineEdit().hide()
@@ -123,7 +129,7 @@ class SpinnerWidget(QtWidgets.QWidget):
         self.theQtObject.resize(wdth, self.height())
 
     def __init__(self, theAttr, singleStep=0.1, precision=2):
-        super(SpinnerWidget, self).__init__()
+        super().__init__()
         self.theAttr = theAttr
         self.theSpinner = QtWidgets.QDoubleSpinBox(self)
         self.theSpinner.setRange(-16777214, 16777215)
@@ -136,7 +142,7 @@ class SpinnerWidget(QtWidgets.QWidget):
 
 
 class KeyFrameBtn(QtWidgets.QPushButton):
-    _colors = {
+    _colors: ClassVar[dict[str, str]] = {
         "redColor": "background-color: rgb(154, 10, 10);",
         "redLightColor": "background-color: rgb(255, 153, 255);",
         "blueColor": "background-color: rgb(10, 10, 154);",
@@ -149,16 +155,12 @@ class KeyFrameBtn(QtWidgets.QPushButton):
         self.theTimeSlider.listKeys.remove(self)
         self.deleteLater()
 
-    def mouseMoveEvent(self, event):
+    def mouseMoveEvent(self, event: QtGui.QMouseEvent):
         if self.moving:
-            controlShitPressed = (
-                event.modifiers() == QtCore.Qt.KeyboardModifier.ControlModifier | QtCore.Qt.KeyboardModifier.ShiftModifier
+            shiftPressed = bool(
+                event.modifiers() & QtCore.Qt.KeyboardModifier.ShiftModifier
             )
-            shiftPressed = (
-                controlShitPressed
-                or event.modifiers()
-                == QtCore.Qt.KeyboardModifiers(QtCore.Qt.KeyboardModifier.ShiftModifier)
-            )
+
             Xpos = event.globalX() - self.globalX + self.prevPos.x()
             theKey = (Xpos - self.startPos) / self.oneKeySize
             if not shiftPressed:
@@ -176,14 +178,11 @@ class KeyFrameBtn(QtWidgets.QPushButton):
                 self.theTime = int(theTime)
             self.updatePosition()
 
-        super(KeyFrameBtn, self).mouseMoveEvent(event)
+        super().mouseMoveEvent(event)
 
-    def mousePressEvent(self, event):
-        controlShitPressed = (
-            event.modifiers() == QtCore.Qt.KeyboardModifier.ControlModifier | QtCore.Qt.KeyboardModifier.ShiftModifier
-        )
-        controlPressed = (
-            controlShitPressed or event.modifiers() == QtCore.Qt.KeyboardModifier.ControlModifier
+    def mousePressEvent(self, event: QtGui.QMouseEvent):
+        controlPressed = bool(
+            event.modifiers() & QtCore.Qt.KeyboardModifier.ControlModifier
         )
 
         self.duplicateMode = controlPressed
@@ -220,12 +219,12 @@ class KeyFrameBtn(QtWidgets.QPushButton):
 
             if self.duplicateMode:
                 self.theTimeSlider.addDisplayKey(self.prevTime, isEmpty=self.isEmpty)
-        elif event.button() == QtCore.Qt.MouseButton.MidButton:
+        elif event.button() == QtCore.Qt.MouseButton.MiddleButton:
             frameIndex = float(self.theTime)
             cmds.currentTime(frameIndex)
 
     def mouseReleaseEvent(self, event):
-        super(KeyFrameBtn, self).mouseReleaseEvent(event)
+        super().mouseReleaseEvent(event)
         if self.moving and self.prevTime != self.theTime:
             if self.duplicateMode:
                 self.mainWindow.duplicateFrame(self.prevTime, self.theTime)
@@ -249,12 +248,12 @@ class KeyFrameBtn(QtWidgets.QPushButton):
         self.mainWindow.refreshListFramesAndSelect(self.theTime)
 
     def enterEvent(self, event):
-        super(KeyFrameBtn, self).enterEvent(event)
+        super().enterEvent(event)
         self.setFocus()
         self.setStyleSheet(self.lightColor)
 
     def leaveEvent(self, event):
-        super(KeyFrameBtn, self).leaveEvent(event)
+        super().leaveEvent(event)
 
         if self.checked:
             self.setStyleSheet(self.lightColor)
@@ -286,7 +285,7 @@ class KeyFrameBtn(QtWidgets.QPushButton):
         try:
             self.setVisible(isVisible)
         except RuntimeError:
-            return None
+            return
 
         if isVisible:
             if oneKeySize is None or startPos is None:
@@ -304,7 +303,7 @@ class KeyFrameBtn(QtWidgets.QPushButton):
                 self.resize(int(oneKeySize), 40)
 
     def __init__(self, theTime, theTimeSlider, isEmpty=False):
-        super(KeyFrameBtn, self).__init__(None)
+        super().__init__(None)
         self.checked = False
         if isEmpty:
             self.baseColor = self._colors["blueColor"]
@@ -366,10 +365,10 @@ class TheTimeSlider(QtWidgets.QWidget):
     def resizeEvent(self, e):
         self.theTimePort.resize(e.size().width(), 30)
         self.updateKeys()
-        super(TheTimeSlider, self).resizeEvent(e)
+        super().resizeEvent(e)
 
     def __init__(self, mainWindow):
-        super(TheTimeSlider, self).__init__(None)
+        super().__init__(None)
         self.mainWindow = mainWindow
 
         self.listKeys = []
@@ -384,7 +383,7 @@ class TheTimeSlider(QtWidgets.QWidget):
             enableBackground=True,
             bgc=[0.5, 0.5, 0.6],
         )
-        self.theTimePort = theWindowForQtObjects.children()[-1]
+        self.theTimePort: QtWidgets.QWidget = theWindowForQtObjects.children()[-1]
 
         self.theTimePort.setParent(self)
         self.theTimePort.show()
@@ -393,7 +392,7 @@ class TheTimeSlider(QtWidgets.QWidget):
         self.setMinimumHeight(40)
 
 
-class WaitCursorCtxt(object):
+class WaitCursorCtxt:
     def __init__(self, raise_error=True, suspendRefresh=False):
         self.raise_error = raise_error
         self.suspendRefresh = suspendRefresh
@@ -412,7 +411,7 @@ class WaitCursorCtxt(object):
 
 
 # maya progress bar
-class MayaProgressBar(object):
+class MayaProgressBar:
     def __init__(
         self, maxValue=100, status="Processing...", frontWindow=True, QTprogress=None
     ):
@@ -474,12 +473,9 @@ class MayaProgressBar(object):
     def __exit__(self, type, value, traceback):
         completionTime = time.time() - self.startTime
         timeRes = str(datetime.timedelta(seconds=int(completionTime))).split(":")
-        result = "{0} hours {1} mins {2} secs".format(*timeRes)
-        print(
-            "{0} executed in {1} [{2:.2f} secs]".format(
-                self.status, result, completionTime
-            )
-        )
+        h, m, s = timeRes[:3]
+        result = f"{h} hours {m} mins {s} secs".format(*timeRes)
+        print(f"{self.status} executed in {result} [{completionTime:.2f} secs]")
         for prg in self.progressBar:
             cmds.progressBar(prg, e=1, endProgress=True)
         if self.wind:
