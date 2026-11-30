@@ -1,8 +1,9 @@
 import os
 import sys
+
 from Qt.QtCore import Qt
 from Qt.QtGui import QIcon
-from Qt.QtWidgets import QApplication, QMainWindow, QDialog, QSplashScreen
+from Qt.QtWidgets import QApplication, QDialog, QMainWindow, QSplashScreen
 
 
 def getUiFile(fileVar, subFolder="ui", uiName=None):

@@ -1,8 +1,10 @@
-from Qt import QtCore, QtWidgets, QtCompat
 import difflib
-from maya import cmds
-from .utils import getUiFile
 from typing import TYPE_CHECKING
+
+from maya import cmds
+from Qt import QtCompat, QtCore, QtWidgets
+
+from .utils import getUiFile
 
 try:
     # Blur adds some extra signal handling to the top-level dialogs

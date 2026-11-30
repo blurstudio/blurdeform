@@ -1,11 +1,14 @@
 from __future__ import annotations
-from contextlib import contextmanager
-import time
+
 import datetime
-from Qt import QtWidgets, QtCore, QtGui
-from .utils import rootWindow
-from maya import cmds, mel
+import time
+from contextlib import contextmanager
 from typing import ClassVar
+
+from maya import cmds, mel
+from Qt import QtCore, QtGui, QtWidgets
+
+from .utils import rootWindow
 
 
 def getQTObject() -> QtWidgets.QMainWindow | QtWidgets.QDialog:

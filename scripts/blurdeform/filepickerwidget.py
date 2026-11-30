@@ -1,17 +1,17 @@
-from Qt.QtCore import Qt, Property, Signal, Slot
+import os
+
+from Qt import QtCompat
+from Qt.QtCore import Property, Qt, Signal, Slot
 from Qt.QtGui import QColor
 from Qt.QtWidgets import (
     QApplication,
+    QComboBox,
     QFileDialog,
     QHBoxLayout,
     QLineEdit,
     QToolButton,
     QWidget,
-    QComboBox,
 )
-from Qt import QtCompat
-import os
-
 
 RESOLVED_STYLESHEET_DEFAULT = """QLineEdit {color: rgba%(fg)s;
     background: rgba%(bg)s;

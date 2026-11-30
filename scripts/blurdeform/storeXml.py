@@ -1,14 +1,14 @@
+import codecs
 import os
 import re
-import codecs
-
-from maya import cmds
+from typing import TYPE_CHECKING
 from xml.dom import minidom
 from xml.etree import ElementTree
 
+from maya import cmds
+from Qt import QtCompat, QtCore, QtGui, QtWidgets
+
 from . import extraWidgets, filepickerwidget, utils
-from Qt import QtGui, QtWidgets, QtCore, QtCompat
-from typing import TYPE_CHECKING
 
 
 class StoreXml(QtWidgets.QDialog):
@@ -178,17 +178,19 @@ class StoreXml(QtWidgets.QDialog):
                 else:
                     dicFrames[poseName].append(frame_tag)
 
-        with extraWidgets.WaitCursorCtxt():
-            with extraWidgets.MayaProgressBar(
+        with (
+            extraWidgets.WaitCursorCtxt(),
+            extraWidgets.MayaProgressBar(
                 maxValue=len(dicBlurNodeData),
                 status="retrieve ...",
                 QTprogress=self.progressBar,
                 frontWindow=False,
-            ) as pBar:
-                for blurNode, (dicFrames, listPoses) in dicBlurNodeData.items():
-                    if not pBar.update():
-                        break
-                    self.retrieveblurXml(dicFrames, listPoses, theBlurNode=blurNode)
+            ) as pBar,
+        ):
+            for blurNode, (dicFrames, listPoses) in dicBlurNodeData.items():
+                if not pBar.update():
+                    break
+                self.retrieveblurXml(dicFrames, listPoses, theBlurNode=blurNode)
 
     def doRetrieveSelection(self):
         selectedItems = self.uiAllFramesTW.selectedItems()

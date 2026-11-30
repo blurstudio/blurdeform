@@ -14,8 +14,9 @@ BLUR_DEFORM_UI_ROOT = None
 
 def runBlurDeformUI():
     from maya import cmds
-    from .utils import rootWindow
+
     from .blurdeform import BlurDeformDialog
+    from .utils import rootWindow
 
     global BLUR_DEFORM_UI
     global BLUR_DEFORM_UI_ROOT

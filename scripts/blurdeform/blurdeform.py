@@ -1,15 +1,16 @@
 from __future__ import annotations
-import os
-import codecs
 
+import codecs
+import os
 from functools import partial
+from typing import TYPE_CHECKING, Any
 from xml.dom import minidom
 from xml.etree import ElementTree
-from maya import cmds, mel, OpenMaya
 
-from Qt import QtGui, QtCore, QtWidgets, QtCompat
-from . import extraWidgets, blurAddPose, blurDeformQueryMeshes, storeXml, utils
-from typing import TYPE_CHECKING, Any
+from maya import OpenMaya, cmds, mel
+from Qt import QtCompat, QtCore, QtGui, QtWidgets
+
+from . import blurAddPose, blurDeformQueryMeshes, extraWidgets, storeXml, utils
 
 try:
     # Blur adds some extra signal handling to the top-level dialogs
@@ -2565,7 +2566,9 @@ class BlurDeformDialog(Dialog):
                 self.uiPosesTW.clear()
                 self.uiFramesTW.clear()
         else:
-            self.uiBlurNodesTW.setSelectionMode(1)
+            self.uiBlurNodesTW.setSelectionMode(
+                QtWidgets.QAbstractItemView.SelectionMode.SingleSelection
+            )
         self.treeHasMultiSelection = ctrlPressed
         QtWidgets.QTreeWidget.mousePressEvent(self.uiBlurNodesTW, *args)
 
