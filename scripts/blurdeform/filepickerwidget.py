@@ -1,16 +1,17 @@
-from Qt.QtCore import Qt, Property, Signal, Slot
+import os
+
+from Qt import QtCompat
+from Qt.QtCore import Property, Qt, Signal, Slot
 from Qt.QtGui import QColor
 from Qt.QtWidgets import (
     QApplication,
+    QComboBox,
     QFileDialog,
     QHBoxLayout,
     QLineEdit,
     QToolButton,
     QWidget,
-    QComboBox,
 )
-from Qt import QtCompat
-import os
 
 RESOLVED_STYLESHEET_DEFAULT = """QLineEdit {color: rgba%(fg)s;
     background: rgba%(bg)s;
@@ -22,7 +23,7 @@ class LineEdit(QLineEdit):
         if not self.isReadOnly():
             event.acceptProposedAction()
         else:
-            super(LineEdit, self).dragEnterEvent(event)
+            super().dragEnterEvent(event)
 
     def dropEvent(self, event):
         mimeData = event.mimeData()
@@ -45,7 +46,7 @@ class FilePickerWidget(QWidget):
         self._inCorrectBackground = QColor(210, 156, 156, 255)
         self._inCorrectForeground = QColor(Qt.GlobalColor.white)
         self._defaultLocation = ""
-        super(FilePickerWidget, self).__init__(parent)
+        super().__init__(parent)
 
         self.uiFilenameTXT = QComboBox(self)
         self.uiFilenameTXT.setEditable(True)
@@ -124,15 +125,13 @@ class FilePickerWidget(QWidget):
             # run the file in windows
             if os.name == "nt":
                 if os.path.isfile(fpath):
-                    subprocess.Popen(r'explorer.exe /select, "{}"'.format(fpath))
+                    subprocess.Popen(rf'explorer.exe /select, "{fpath}"')
                 else:
-                    subprocess.Popen(r'explorer.exe "{}"'.format(fpath))
+                    subprocess.Popen(rf'explorer.exe "{fpath}"')
 
             # run the file in linux
             elif os.name == "posix":
                 raise RuntimeError("You have to set the browse command manually")
-                # browseCmd = ""
-                # subprocess.Popen(cmd % {'filepath': fpath}, shell=True)
             else:
                 raise RuntimeError("OS not recognized")
 

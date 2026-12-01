@@ -1,6 +1,9 @@
-from Qt import QtCore, QtWidgets, QtCompat
 import difflib
+from typing import TYPE_CHECKING
+
 from maya import cmds
+from Qt import QtCompat, QtCore, QtWidgets
+
 from .utils import getUiFile
 
 try:
@@ -9,10 +12,20 @@ try:
 except ImportError:
     Dialog = QtWidgets.QDialog
 
+if TYPE_CHECKING:
+    Dialog = QtWidgets.QDialog
+
 
 class BlurDeformQueryMeshes(Dialog):
-    def __init__(self, parent=None, lstMeshes=None, listToSelect=None, addComboMeshes=None):
-        super(BlurDeformQueryMeshes, self).__init__(parent)
+    if TYPE_CHECKING:
+        buttonBox: QtWidgets.QDialogButtonBox
+        uiMeshesLW: QtWidgets.QTreeWidget
+        uiQuestionLbl: QtWidgets.QLabel
+
+    def __init__(
+        self, parent=None, lstMeshes=None, listToSelect=None, addComboMeshes=None
+    ):
+        super().__init__(parent)
         self.btnClicked = None
         self.listSelectedMeshes = []
 
@@ -21,11 +34,13 @@ class BlurDeformQueryMeshes(Dialog):
         QtCompat.loadUi(getUiFile(__file__), self)
 
         self.buttonBox.clicked.connect(self.infoClick)
-        self.buttonBox.button(QtWidgets.QDialogButtonBox.StandardButton.Yes).setText("Add Selected")
-        self.buttonBox.button(QtWidgets.QDialogButtonBox.StandardButton.YesToAll).setText("Add All")
+        self.buttonBox.button(QtWidgets.QDialogButtonBox.StandardButton.Yes).setText(
+            "Add Selected"
+        )
+        self.buttonBox.button(
+            QtWidgets.QDialogButtonBox.StandardButton.YesToAll
+        ).setText("Add All")
 
-        # self.setWindowFlags(QtCore.Qt.WindowType.Tool | QtCore.Qt.WindowType.WindowStaysOnTopHint)
-        #self.setWindowModality
         self.setWindowTitle("Pick meshes to Add")
 
         self.addComboMeshes = None
@@ -33,7 +48,7 @@ class BlurDeformQueryMeshes(Dialog):
 
     def closeEvent(self, event):
         self.listSelectedMeshes = []  # same as rejected
-        super(BlurDeformQueryMeshes, self).closeEvent(event)
+        super().closeEvent(event)
 
     def refreshWindow(self, lstMeshes, listToSelect, addComboMeshes):
         self.addComboMeshes = addComboMeshes
@@ -43,7 +58,9 @@ class BlurDeformQueryMeshes(Dialog):
             self.uiMeshesLW.setHeaderHidden(False)
             self.uiMeshesLW.setColumnCount(2)
             self.uiMeshesLW.setHeaderLabels(["selection", "deformedMeshes"])
-            nbVtxOrig = [cmds.polyEvaluate(el, v=True) for el in self.addComboMeshes]
+            nbVtxOrig = [
+                cmds.polyEvaluate(el, vertex=True) for el in self.addComboMeshes
+            ]
             origName_nbOrigVtx = list(zip(self.addComboMeshes, nbVtxOrig))
 
         else:
@@ -58,16 +75,16 @@ class BlurDeformQueryMeshes(Dialog):
             item = QtWidgets.QTreeWidgetItem(self.uiMeshesLW)
             item.setText(0, nm)
             item.setFlags(
-                item.flags() | QtCore.Qt.ItemFlag.ItemIsEditable | QtCore.Qt.ItemFlag.ItemIsUserCheckable
+                item.flags()
+                | QtCore.Qt.ItemFlag.ItemIsEditable
+                | QtCore.Qt.ItemFlag.ItemIsUserCheckable
             )
-            # self.uiMeshesLW.addTopLevelItem(item)
-
             if self.addComboMeshes:
                 cb = QtWidgets.QComboBox(self)
                 cb.addItems(self.addComboMeshes)
                 self.uiMeshesLW.setItemWidget(item, 1, cb)
 
-                nbVtx = cmds.polyEvaluate(nm, v=True)
+                nbVtx = cmds.polyEvaluate(nm, vertex=True)
                 lstOrigNm = [
                     origName
                     for origName, nbOrigVtx in origName_nbOrigVtx
@@ -98,36 +115,31 @@ class BlurDeformQueryMeshes(Dialog):
             QtWidgets.QDialogButtonBox.StandardButton.YesToAll
         )
 
-        topItems = (
-            [
+        if addAll:
+            looper = [
                 self.uiMeshesLW.topLevelItem(i)
                 for i in range(self.uiMeshesLW.topLevelItemCount())
             ]
-            if addAll
-            else []
-        )
+        else:
+            looper = self.uiMeshesLW.selectedItems()
 
         if self.addComboMeshes:
-            if addAll:
-                self.listSelectedMeshes = [
-                    (item.text(0), self.uiMeshesLW.itemWidget(item, 1).currentText())
-                    for item in topItems
-                ]
-            else:
-                self.listSelectedMeshes = [
-                    (item.text(0), self.uiMeshesLW.itemWidget(item, 1).currentText())
-                    for item in self.uiMeshesLW.selectedItems()
-                ]
+            self.listSelectedMeshes = []
+            for item in looper:
+                if item is None:
+                    self.listSelectedMeshes.append(("", ""))
+                else:
+                    c1text = item.text(0)
+                    curtext = self.uiMeshesLW.itemWidget(item, 1).currentText()
+                    self.listSelectedMeshes.append((c1text, curtext))
         else:
-            if addAll:
-                self.listSelectedMeshes = [item.text(0) for item in topItems]
-            else:
-                self.listSelectedMeshes = [
-                    item.text(0) for item in self.uiMeshesLW.selectedItems()
-                ]
+            self.listSelectedMeshes = []
+            for item in looper:
+                c1text = item.text(0) if item is not None else ""
+                self.listSelectedMeshes.append(c1text)
 
-        super(BlurDeformQueryMeshes, self).accept()
+        super().accept()
 
     def reject(self):
         self.listSelectedMeshes = []
-        super(BlurDeformQueryMeshes, self).accept()
+        super().accept()

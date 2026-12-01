@@ -1,27 +1,35 @@
+import codecs
 import os
 import re
-import codecs
-
-from maya import cmds
+from typing import TYPE_CHECKING
 from xml.dom import minidom
 from xml.etree import ElementTree
 
+from maya import cmds
+from Qt import QtCompat, QtCore, QtGui, QtWidgets
+
 from . import extraWidgets, filepickerwidget, utils
-from Qt import QtGui, QtWidgets, QtCore, QtCompat
 
 
 class StoreXml(QtWidgets.QDialog):
+    if TYPE_CHECKING:
+        progressBar: QtWidgets.QProgressBar
+        uiAllFramesTW: QtWidgets.QTreeWidget
+        uiDoStoreBTN: QtWidgets.QPushButton
+        uiStoreLAY: QtWidgets.QHBoxLayout
+        uiXmlStoreFile: filepickerwidget.FilePickerWidget
+
     def closeEvent(self, event):
         for el in self.parentWindow.toRestore:
             el.setEnabled(True)
-        super(StoreXml, self).closeEvent(event)
+        super().closeEvent(event)
 
     def setUpFilePicker(self, store=True):
         # prepare the file picker
         with extraWidgets.toggleBlockSignals([self.uiXmlStoreFile]):
             self.uiXmlStoreFile.setFilePath("")
 
-        sceneName = cmds.file(q=True, sceneName=True)
+        sceneName = cmds.file(query=True, sceneName=True)
         splt = sceneName.split("/")
         startDir = "/".join(splt[:-1])
         self.uiXmlStoreFile._defaultLocation = startDir
@@ -56,7 +64,9 @@ class StoreXml(QtWidgets.QDialog):
             blurNodes = [blurNodes]
         for blurNode in blurNodes:
             dicVal = {"blurNode": blurNode}
-            posesIndices = list(map(int, cmds.getAttr(blurNode + ".poses", mi=True)))
+            posesIndices = list(
+                map(int, cmds.getAttr(blurNode + ".poses", multiIndices=True))
+            )
 
             theParent = self.parentWindow.getGeom(blurNode, transform=True)
 
@@ -69,7 +79,7 @@ class StoreXml(QtWidgets.QDialog):
                 )
                 listDeformationsIndices = cmds.getAttr(
                     "{blurNode}.poses[{indPose}].deformations".format(**dicVal),
-                    mi=True,
+                    multiIndices=True,
                 )
                 if not listDeformationsIndices:
                     continue
@@ -87,7 +97,7 @@ class StoreXml(QtWidgets.QDialog):
                             "{blurNode}.poses[{indPose}].deformations[{frameInd}].storedVectors".format(
                                 **dicVal
                             ),
-                            mi=True,
+                            multiIndices=True,
                         )
                         or []
                     )
@@ -98,7 +108,7 @@ class StoreXml(QtWidgets.QDialog):
                             "{blurNode}.poses[{indPose}].deformations[{frameInd}].storedVectors[{geoIndex}].multiVectorMovements".format(
                                 **dicVal
                             ),
-                            mi=True,
+                            multiIndices=True,
                         )
                         if vectorMovementsIndices:
                             break
@@ -109,8 +119,10 @@ class StoreXml(QtWidgets.QDialog):
                     frameItem.setText(2, str(thePose))
                     frameItem.setText(3, str(frame))
                     if not vectorMovementsIndices:
-                        frameItem.setText(4, "\u00D8")
-                        frameItem.setTextAlignment(4, QtCore.Qt.AlignmentFlag.AlignCenter)
+                        frameItem.setText(4, "\u00d8")
+                        frameItem.setTextAlignment(
+                            4, QtCore.Qt.AlignmentFlag.AlignCenter
+                        )
 
                     frameItem.setData(
                         0,
@@ -138,7 +150,7 @@ class StoreXml(QtWidgets.QDialog):
         if self.storewin:
             self.doStoreXml()
         else:
-            if self.parentWindow.uiBlurNodesTW.multiSelection:
+            if self.parentWindow.treeHasMultiSelection:
                 self.doRetrieveSelectionMulti()
             else:
                 self.doRetrieveSelection()
@@ -166,17 +178,19 @@ class StoreXml(QtWidgets.QDialog):
                 else:
                     dicFrames[poseName].append(frame_tag)
 
-        with extraWidgets.WaitCursorCtxt():
-            with extraWidgets.MayaProgressBar(
+        with (
+            extraWidgets.WaitCursorCtxt(),
+            extraWidgets.MayaProgressBar(
                 maxValue=len(dicBlurNodeData),
                 status="retrieve ...",
                 QTprogress=self.progressBar,
                 frontWindow=False,
-            ) as pBar:
-                for blurNode, (dicFrames, listPoses) in dicBlurNodeData.items():
-                    if not pBar.update():
-                        break
-                    self.retrieveblurXml(dicFrames, listPoses, theBlurNode=blurNode)
+            ) as pBar,
+        ):
+            for blurNode, (dicFrames, listPoses) in dicBlurNodeData.items():
+                if not pBar.update():
+                    break
+                self.retrieveblurXml(dicFrames, listPoses, theBlurNode=blurNode)
 
     def doRetrieveSelection(self):
         selectedItems = self.uiAllFramesTW.selectedItems()
@@ -207,11 +221,11 @@ class StoreXml(QtWidgets.QDialog):
         blurNodeMeshToIndex, geomSorted = self.blurInfo[theBlurNode]
         if geomSorted not in self.blurFileInfo:
             # try the first element
-            currentNbVerts = cmds.polyEvaluate(geomSorted, v=True)
+            currentNbVerts = cmds.polyEvaluate(geomSorted, vertex=True)
             if currentNbVerts in self.vertsToName:
                 storedName = self.vertsToName[currentNbVerts]
                 fileIndexToMesh = self.blurFileInfo[storedName]
-                print("matching vertices found {}".format(currentNbVerts))
+                print(f"Matching vertices found {currentNbVerts}")
             else:
                 storedName, fileIndexToMesh = next(iter(self.blurFileInfo.items()))
 
@@ -221,10 +235,12 @@ class StoreXml(QtWidgets.QDialog):
 
         dicIndexFileToIndexNode = {}
         for indexGeo, meshName in blurNodeMeshToIndex.items():
-            indexFile = fileIndexToMesh[meshName if meshName in fileIndexToMesh else storedName]
+            indexFile = fileIndexToMesh[
+                meshName if meshName in fileIndexToMesh else storedName
+            ]
             dicIndexFileToIndexNode[indexFile] = indexGeo
 
-        pses = cmds.getAttr(theBlurNode + ".poses", mi=True)
+        pses = cmds.getAttr(theBlurNode + ".poses", multiIndices=True)
         dicPoses = {}
         newInd = 0
         if pses:
@@ -276,9 +292,9 @@ class StoreXml(QtWidgets.QDialog):
                         cmds.connectAttr(
                             poseMatrixConn,
                             "{blurNode}.poses[{indPose}].poseMatrix".format(**dicVal),
-                            f=True,
+                            force=True,
                         )
-                    except Exception:
+                    except RuntimeError:
                         pass
             else:
                 dicVal["indPose"] = dicPoses[poseName]
@@ -289,7 +305,7 @@ class StoreXml(QtWidgets.QDialog):
             newFrameInd = 0
             listDeformationsIndices = cmds.getAttr(
                 "{blurNode}.poses[{indPose}].deformations".format(**dicVal),
-                mi=True,
+                multiIndices=True,
             )
             if listDeformationsIndices:
                 for logicalFrameIndex in listDeformationsIndices:
@@ -344,7 +360,8 @@ class StoreXml(QtWidgets.QDialog):
                         )
                     )
                     storedVectorsIndices = (
-                        cmds.getAttr(frameName + ".storedVectors", mi=True) or []
+                        cmds.getAttr(frameName + ".storedVectors", multiIndices=True)
+                        or []
                     )
                     for (
                         indexGeo
@@ -353,7 +370,7 @@ class StoreXml(QtWidgets.QDialog):
                             dicIndexFileToIndexNode.values()
                         ):  # if something we'll edit we remove it
                             cmds.removeMultiInstance(
-                                frameName + ".storedVectors[{}]".format(indexGeo),
+                                frameName + f".storedVectors[{indexGeo}]",
                                 b=True,
                             )
 
@@ -369,7 +386,7 @@ class StoreXml(QtWidgets.QDialog):
                             "{blurNode}.poses[{indPose}].deformations[{frameInd}].storedVectors [0].multiVectorMovements[{vecInd}]".format(
                                 **dicVal
                             ),
-                            *floatVal
+                            *floatVal,
                         )
 
                 # now find the new tags
@@ -389,7 +406,7 @@ class StoreXml(QtWidgets.QDialog):
                                 "{blurNode}.poses[{indPose}].deformations[{frameInd}].storedVectors [{indexGeo}].multiVectorMovements[{vecInd}]".format(
                                     **dicVal
                                 ),
-                                *floatVal
+                                *floatVal,
                             )
 
     def doStoreXml(self):
@@ -506,7 +523,7 @@ class StoreXml(QtWidgets.QDialog):
                     toAdd = []
                     for frame_tag in list(iter(pose_tag)):
                         frame = float(frame_tag.get("frame"))
-                        vector_tag = list(iter(frame_tag))[0]
+                        vector_tag = next(iter(frame_tag))
 
                         frameItem = QtWidgets.QTreeWidgetItem()
 
@@ -522,9 +539,9 @@ class StoreXml(QtWidgets.QDialog):
                         frameItem.setText(2, str(poseName))
                         frameItem.setText(3, str(frame))
                         if not list(iter(vector_tag)):
-                            frameItem.setText(4, "\u00D8")
+                            frameItem.setText(4, "\u00d8")
 
-                        toAdd.append(("{0}_{1}".format(geom, frame), frameItem))
+                        toAdd.append((f"{geom}_{frame}", frameItem))
 
                         frameItem.setData(0, QtCore.Qt.ItemDataRole.UserRole, frame_tag)
                         frameItem.setData(1, QtCore.Qt.ItemDataRole.UserRole, pose_tag)
@@ -546,8 +563,8 @@ class StoreXml(QtWidgets.QDialog):
             self.uiDoStoreBTN.setEnabled(True)
 
     # ------------------- INIT ----------------------------------------------------
-    def __init__(self, parent=None):
-        super(StoreXml, self).__init__(parent)
+    def __init__(self, parent):
+        super().__init__(parent)
         self.storewin = True
 
         # load the UI
@@ -559,7 +576,9 @@ class StoreXml(QtWidgets.QDialog):
         self.uiXmlStoreFile.setFilters("XML Files (*.xml)")
         self.uiStoreLAY.insertWidget(0, self.uiXmlStoreFile, 2)
 
-        self.setWindowFlags(QtCore.Qt.WindowType.Tool | QtCore.Qt.WindowType.WindowStaysOnTopHint)
+        self.setWindowFlags(
+            QtCore.Qt.WindowType.Tool | QtCore.Qt.WindowType.WindowStaysOnTopHint
+        )
         self.setWindowTitle("Store xml file")
         self.uiAllFramesTW.setSelectionMode(
             QtWidgets.QAbstractItemView.SelectionMode.ExtendedSelection

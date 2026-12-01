@@ -1,24 +1,16 @@
-# -*- coding: utf-8 -*
-##
-#   :namespace  blurdeform.blurdeform
-#
-#   :remarks    GUI to work with the blurSculpt plugin
-#
-#   :author     [author::guillaume@blur.com]
-#   :author     [author::blur]
-#   :date       03/22/17
-#
+from __future__ import annotations
 
-import os
 import codecs
-
+import os
 from functools import partial
+from typing import TYPE_CHECKING, Any
 from xml.dom import minidom
 from xml.etree import ElementTree
-from maya import cmds, mel, OpenMaya
 
-from Qt import QtGui, QtCore, QtWidgets, QtCompat
-from . import extraWidgets, blurAddPose, blurDeformQueryMeshes, storeXml, utils
+from maya import OpenMaya, cmds, mel
+from Qt import QtCompat, QtCore, QtGui, QtWidgets
+
+from . import blurAddPose, blurDeformQueryMeshes, extraWidgets, storeXml, utils
 
 try:
     # Blur adds some extra signal handling to the top-level dialogs
@@ -27,39 +19,38 @@ except ImportError:
     Dialog = QtWidgets.QDialog
 
 
-def orderMelList(listInd, onlyStr=True):
-    listIndString = []
-    listIndStringAndCount = []
+if TYPE_CHECKING:
+    Dialog = QtWidgets.QDialog
 
-    it = iter(listInd)
-    currentValue = next(it)
-    while True:
-        try:
-            firstVal = currentValue
-            theVal = firstVal
-            while currentValue == theVal:
-                currentValue = next(it)
-                theVal += 1
-            theVal -= 1
-            if firstVal != theVal:
-                theStr = "{0}:{1}".format(firstVal, theVal)
-            else:
-                theStr = str(firstVal)
-            listIndString.append(theStr)
-            listIndStringAndCount.append((theStr, theVal - firstVal + 1))
 
-        except StopIteration:
-            if firstVal != theVal:
-                theStr = "{0}:{1}".format(firstVal, theVal)
-            else:
-                theStr = str(firstVal)
-            listIndString.append(theStr)
-            listIndStringAndCount.append((theStr, theVal - firstVal + 1))
-            break
-    if onlyStr:
-        return listIndString
-    else:
-        return listIndStringAndCount
+STRETCH = QtWidgets.QHeaderView.ResizeMode.Stretch
+FIXED = QtWidgets.QHeaderView.ResizeMode.Fixed
+
+
+def orderMelList(listInd):
+    """Group contiguous index values as ranges
+
+    An input like:
+        [49, 60, 61, 62, 80, 81, 82, 83]
+    results in:
+        ['49', '60:62', '80:83']
+    """
+    ranges = {}
+    # When listInd is sorted, the difference between idx and val is
+    # the same for each contiguous chunk
+    for idx, val in enumerate(sorted(listInd)):
+        ranges.setdefault(val - idx, []).append(val)
+
+    out = []
+    # Because listInd was sorted, the .values() will automatically
+    # be in order, so we don't have to sort again
+    for rn in ranges.values():
+        start, end = rn[0], rn[-1]
+        if start == end:
+            out.append(str(start))
+        else:
+            out.append(f"{start}:{end}")
+    return out
 
 
 def getVertsSelection():
@@ -121,6 +112,34 @@ def getVertsSelection():
 
 
 class BlurDeformDialog(Dialog):
+    if TYPE_CHECKING:
+        label: QtWidgets.QLabel
+        progressBar: QtWidgets.QProgressBar
+        uiAddBlurNodeBTN: QtWidgets.QPushButton
+        uiAddFrameBTN: QtWidgets.QPushButton
+        uiAddMeshToBlurNodeBTN: QtWidgets.QPushButton
+        uiAddPoseBTN: QtWidgets.QPushButton
+        uiBlurNodesTW: QtWidgets.QTreeWidget
+        uiDeleteBlurNodeBTN: QtWidgets.QPushButton
+        uiDeleteFrameBTN: QtWidgets.QPushButton
+        uiDeletePoseBTN: QtWidgets.QPushButton
+        uiDisconnectMatrixBTN: QtWidgets.QPushButton
+        uiEditModeBTN: QtWidgets.QPushButton
+        uiEmptyFrameBTN: QtWidgets.QPushButton
+        uiExitEditModeBTN: QtWidgets.QPushButton
+        uiFramesTW: QtWidgets.QTreeWidget
+        uiFromSelectionBTN: QtWidgets.QPushButton
+        uiLocalDeformationRB: QtWidgets.QRadioButton
+        uiMatLBL: QtWidgets.QLabel
+        uiOptionsBTN: QtWidgets.QPushButton
+        uiPickTransformBTN: QtWidgets.QPushButton
+        uiPoseGB: QtWidgets.QGroupBox
+        uiPosesTW: QtWidgets.QTreeWidget
+        uiRefreshBTN: QtWidgets.QPushButton
+        uiRmvMeshToBlurNodeBTN: QtWidgets.QPushButton
+        uiTangentDeformationRB: QtWidgets.QRadioButton
+        uiTransformLE: QtWidgets.QLineEdit
+
     def deltasCopy(self):
         selectedFrames = self.uiFramesTW.selectedItems()
         if not selectedFrames:
@@ -145,12 +164,8 @@ class BlurDeformDialog(Dialog):
                 instanced=True,
                 lstMeshes=self.currentGeometries,
                 listToSelect=self.currentGeometries,
-                addComboMeshes=None
-
+                addComboMeshes=None,
             )
-            # self.blurDeformQueryMeshesWin.refreshWindow(
-            #     self.currentGeometries, self.currentGeometries, None
-            # )
 
             selectedMeshes = self.blurDeformQueryMeshesWin.listSelectedMeshes
             indicesMeshes = list(
@@ -168,22 +183,19 @@ class BlurDeformDialog(Dialog):
         # First COPY ------------------------
         dicOfCOPYvalues = {}
         copiedFrameIndices = (
-            cmds.getAttr(self.copiedFrame + ".storedVectors", mi=True) or []
+            cmds.getAttr(self.copiedFrame + ".storedVectors", multiIndices=True) or []
         )
         for indexGeo in copiedFrameIndices:
             indicesVectorMvt = cmds.getAttr(
-                self.copiedFrame
-                + ".storedVectors[{}].multiVectorMovements".format(indexGeo),
-                mi=True,
+                self.copiedFrame + f".storedVectors[{indexGeo}].multiVectorMovements",
+                multiIndices=True,
             )
             if indicesVectorMvt:
                 vectorMvts = []
                 for indexVtx in indicesVectorMvt:
                     (val,) = cmds.getAttr(
                         self.copiedFrame
-                        + ".storedVectors[{}].multiVectorMovements[{}]".format(
-                            indexGeo, indexVtx
-                        )
+                        + f".storedVectors[{indexGeo}].multiVectorMovements[{indexVtx}]"
                     )
                     vectorMvts.append((indexVtx, val))
                 dicOfCOPYvalues[indexGeo] = vectorMvts
@@ -193,12 +205,12 @@ class BlurDeformDialog(Dialog):
         for frameItem in selectedFrames:
             frameName = str(frameItem.data(0, QtCore.Qt.ItemDataRole.UserRole))
             storedVectorsIndices = (
-                cmds.getAttr(frameName + ".storedVectors", mi=True) or []
+                cmds.getAttr(frameName + ".storedVectors", multiIndices=True) or []
             )
             for indexGeo in indicesToCopy:  # remove if it's in the copy list
                 if indexGeo in storedVectorsIndices:
                     cmds.removeMultiInstance(
-                        frameName + ".storedVectors[{}]".format(indexGeo),
+                        frameName + f".storedVectors[{indexGeo}]",
                         b=True,
                     )
 
@@ -209,21 +221,21 @@ class BlurDeformDialog(Dialog):
                     for indexVtx, val in vectorMvts:
                         cmds.setAttr(
                             frameName
-                            + ".storedVectors[{}].multiVectorMovements[{}]".format(
-                                indexGeo, indexVtx
-                            ),
-                            *val
+                            + ".storedVectors[{indexGeo}].multiVectorMovements[{indexVtx}]",
+                            *val,
                         )
 
     def bake(self, typeOfBake=""):
         # self.applyScriptJob=False
-        tim = cmds.currentTime(q=True)
+        tim = cmds.currentTime(query=True)
         with extraWidgets.WaitCursorCtxt(suspendRefresh=True):
             selectedFrames = self.uiFramesTW.selectedItems()
 
             for frameItem in selectedFrames:
                 frameName = str(frameItem.data(0, QtCore.Qt.ItemDataRole.UserRole))
-                geoIndices = cmds.getAttr(frameName + ".storedVectors", mi=True) or []
+                geoIndices = (
+                    cmds.getAttr(frameName + ".storedVectors", multiIndices=True) or []
+                )
                 dicVal = {"frameName": frameName, "typeOfBake": typeOfBake}
                 attributeForBaking = "{frameName}.{typeOfBake}".format(**dicVal)
                 for geoIndex in geoIndices:
@@ -241,7 +253,7 @@ class BlurDeformDialog(Dialog):
                             "{frameName}.storedVectors[{geoIndex}].multiVectorMovements".format(
                                 **dicVal
                             ),
-                            mi=True,
+                            multiIndices=True,
                         )
                         or []
                     )
@@ -255,7 +267,7 @@ class BlurDeformDialog(Dialog):
                         cmds.setAttr(vtxStorage, *newValue)
                 # here
                 inConn = cmds.listConnections(
-                    attributeForBaking, s=True, d=False, p=True
+                    attributeForBaking, source=True, destination=False, plugs=True
                 )
                 if inConn:
                     cmds.disconnectAttr(inConn[0], attributeForBaking)
@@ -281,8 +293,8 @@ class BlurDeformDialog(Dialog):
         # 0 storeBasicMvt
         currentPosi = {}
         for geo, vertices in selectedVertices.items():
-            toGetPosi = ["{}.vtx[{}]".format(geo, el) for el in orderMelList(vertices)]
-            xDest = cmds.xform(toGetPosi, q=True, ws=True, t=True)
+            toGetPosi = [f"{geo}.vtx[{el}]" for el in orderMelList(vertices)]
+            xDest = cmds.xform(toGetPosi, query=True, worldSpace=True, translation=True)
             currentPosi[geo] = xDest
 
         # 1 - disable frame
@@ -291,8 +303,8 @@ class BlurDeformDialog(Dialog):
         # 2 - store position
         theDeltas = {}
         for geo, vertices in selectedVertices.items():
-            toGetPosi = ["{}.vtx[{}]".format(geo, el) for el in orderMelList(vertices)]
-            xDest = cmds.xform(toGetPosi, q=True, ws=True, t=True)
+            toGetPosi = [f"{geo}.vtx[{el}]" for el in orderMelList(vertices)]
+            xDest = cmds.xform(toGetPosi, query=True, worldSpace=True, translation=True)
             deltas = [a_i - b_i for a_i, b_i in zip(xDest, currentPosi[geo])]
             theDeltas[geo] = list(zip(deltas[0::3], deltas[1::3], deltas[2::3]))
 
@@ -300,7 +312,9 @@ class BlurDeformDialog(Dialog):
         cmds.setAttr(frameName + ".frameEnabled", 1)
 
         # 4 - now apply
-        storedVectorsIndices = cmds.getAttr(frameName + ".storedVectors", mi=True) or []
+        storedVectorsIndices = (
+            cmds.getAttr(frameName + ".storedVectors", multiIndices=True) or []
+        )
 
         for geo, thevertIndices in selectedVertices.items():
             if geo in self.currentGeometries:
@@ -311,10 +325,8 @@ class BlurDeformDialog(Dialog):
                     mvtIndices = (
                         cmds.getAttr(
                             frameName
-                            + ".storedVectors[{}].multiVectorMovements".format(
-                                indexGeo
-                            ),
-                            mi=True,
+                            + f".storedVectors[{indexGeo}].multiVectorMovements",
+                            multiIndices=True,
                         )
                         or []
                     )
@@ -325,31 +337,27 @@ class BlurDeformDialog(Dialog):
                     if indexVtx in mvtIndices:
                         (currentVal,) = cmds.getAttr(
                             frameName
-                            + ".storedVectors[{}].multiVectorMovements[{}]".format(
-                                indexGeo, indexVtx
-                            )
+                            + f".storedVectors[{indexGeo}].multiVectorMovements[{indexVtx}]"
                         )
                         addMVt = [deltaMvt[i] + currentVal[i] for i in range(3)]
                         cmds.setAttr(
                             frameName
-                            + ".storedVectors[{}].multiVectorMovements[{}]".format(
-                                indexGeo, indexVtx
-                            ),
-                            *addMVt
+                            + f".storedVectors[{indexGeo}].multiVectorMovements[{indexVtx}]",
+                            *addMVt,
                         )
                     else:
                         cmds.setAttr(
                             frameName
-                            + ".storedVectors[{}].multiVectorMovements[{}]".format(
-                                indexGeo, indexVtx
-                            ),
-                            *deltaMvt
+                            + f".storedVectors[{indexGeo}].multiVectorMovements[{indexVtx}]",
+                            *deltaMvt,
                         )
 
     def removeSelectedVerticesFromFrame(self):
         selectedVertices = getVertsSelection()
         if not selectedVertices:
-            cmds.confirmDialog(t="remove verts", m="select some vertices\nFailed")
+            cmds.confirmDialog(
+                title="remove verts", message="select some vertices\nFailed"
+            )
             return
         # get an easy array to deal with
         indicesMeshes = sorted(
@@ -367,7 +375,7 @@ class BlurDeformDialog(Dialog):
             frameName = str(frameItem.data(0, QtCore.Qt.ItemDataRole.UserRole))
 
             storedVectorsIndices = (
-                cmds.getAttr(frameName + ".storedVectors", mi=True) or []
+                cmds.getAttr(frameName + ".storedVectors", multiIndices=True) or []
             )
             for indexGeo in storedVectorsIndices:
                 geoName = lstMsh[indexGeo]
@@ -376,35 +384,32 @@ class BlurDeformDialog(Dialog):
                 verticesIndToDelete = selectedVertices[geoName]
 
                 mvtIndices = cmds.getAttr(
-                    frameName
-                    + ".storedVectors[{}].multiVectorMovements".format(indexGeo),
-                    mi=True,
+                    frameName + f".storedVectors[{indexGeo}].multiVectorMovements",
+                    multiIndices=True,
                 )
                 if mvtIndices:
                     mvtIndices = list(map(int, mvtIndices))
                     toDeleteSet = set(verticesIndToDelete).intersection(set(mvtIndices))
                     if len(toDeleteSet) == len(mvtIndices):  # delete All the array
                         cmds.removeMultiInstance(
-                            frameName + ".storedVectors[{}]".format(indexGeo),
+                            frameName + f".storedVectors[{indexGeo}]",
                             b=True,
                         )
                     else:
                         for indVtx in toDeleteSet:
                             cmds.removeMultiInstance(
                                 frameName
-                                + ".storedVectors[{}].multiVectorMovements[{}]".format(
-                                    indexGeo, indVtx
-                                ),
+                                + f".storedVectors[{indexGeo}].multiVectorMovements[{indVtx}]",
                                 b=True,
                             )
 
     def getListDeformationFrames(self):
-        defIndices = cmds.getAttr(self.currentPose + ".deformations", mi=True)
+        defIndices = cmds.getAttr(self.currentPose + ".deformations", multiIndices=True)
         if not defIndices:
             defIndices = []
         listDeformationsIndices = list(map(int, defIndices))
         listDeformationsFrame = [
-            cmds.getAttr(self.currentPose + ".deformations[{0}].frame".format(ind))
+            cmds.getAttr(self.currentPose + f".deformations[{ind}].frame")
             for ind in listDeformationsIndices
         ]
 
@@ -425,8 +430,8 @@ class BlurDeformDialog(Dialog):
             self.refresh()
 
     def addMeshToDeformer(self):
-        sel = cmds.ls(sl=True, tr=True)
-        cmds.deformer(self.currentBlurNode, e=True, g=sel)
+        sel = cmds.ls(selection=True, transforms=True)
+        cmds.deformer(self.currentBlurNode, edit=True, geometry=sel)
         self.refresh()
 
     def addNewPose(self, poseName, local=False, poseTransform="", withRefresh=True):
@@ -439,8 +444,8 @@ class BlurDeformDialog(Dialog):
 
         cmds.blurSculpt(self.currentBlurNode, **dicCmd)
 
-        poseList = cmds.getAttr(self.currentBlurNode + ".poses", mi=True)
-        self.currentPose = "{0}.poses[{1}]".format(self.currentBlurNode, max(poseList))
+        poseList = cmds.getAttr(self.currentBlurNode + ".poses", multiIndices=True)
+        self.currentPose = f"{self.currentBlurNode}.poses[{max(poseList)}]"
 
         deformationType = 0 if local else 1  # maya type
         cmds.setAttr(self.currentPose + ".deformationType", deformationType)
@@ -449,6 +454,8 @@ class BlurDeformDialog(Dialog):
             self.refreshListPoses(selectLast=True)
 
     def doDuplicate(self):
+        if self.clickedItem is None:
+            return
         frameIndex = float(self.clickedItem.text(0))
         result = cmds.promptDialog(
             title="Duplicate Frame",
@@ -463,7 +470,7 @@ class BlurDeformDialog(Dialog):
             text = cmds.promptDialog(query=True, text=True)
             try:
                 newTime = float(text)
-            except Exception:
+            except ValueError:
                 return
             self.duplicateFrame(frameIndex, newTime)
 
@@ -472,11 +479,11 @@ class BlurDeformDialog(Dialog):
             listDeformationsIndices = list(
                 map(
                     int,
-                    cmds.getAttr(self.currentPose + ".deformations", mi=True),
+                    cmds.getAttr(self.currentPose + ".deformations", multiIndices=True),
                 )
             )
 
-            dicVal = {"pose": self.currentPose}
+            dicVal: dict[str, Any] = {"pose": self.currentPose}
 
             listDeformationsFrame = {}
             for ind in listDeformationsIndices:
@@ -507,7 +514,7 @@ class BlurDeformDialog(Dialog):
             storedVectorsIndices = (
                 cmds.getAttr(
                     "{pose}.deformations[{prevFrame}].storedVectors".format(**dicVal),
-                    mi=True,
+                    multiIndices=True,
                 )
                 or []
             )
@@ -517,7 +524,7 @@ class BlurDeformDialog(Dialog):
                     "{pose}.deformations[{prevFrame}].storedVectors[{indexGeo}].multiVectorMovements".format(
                         **dicVal
                     ),
-                    mi=True,
+                    multiIndices=True,
                 )
                 if indicesVectorMvt:
                     for ind in indicesVectorMvt:
@@ -531,7 +538,7 @@ class BlurDeformDialog(Dialog):
                             "{pose}.deformations[{frame}].storedVectors[{indexGeo}].multiVectorMovements[{vecInd}]".format(
                                 **dicVal
                             ),
-                            *val
+                            *val,
                         )
 
         QtCore.QTimer.singleShot(
@@ -545,7 +552,7 @@ class BlurDeformDialog(Dialog):
         isMultiGeos = len(self.currentGeometries) > 1
 
         cmds.selectMode(object=True)
-        selection = cmds.ls(sl=True, tr=True)
+        selection = cmds.ls(selection=True, transforms=True)
         toHide = []
         objsToAdd = []
         if not selection:
@@ -554,7 +561,7 @@ class BlurDeformDialog(Dialog):
             objsWithAttributes = [
                 geo
                 for geo in selection
-                if cmds.attributeQuery("blurSculptIndex", node=geo, ex=True)
+                if cmds.attributeQuery("blurSculptIndex", node=geo, exists=True)
             ]
             if objsWithAttributes:
                 listResForDuplicate = cmds.ls(self.resForDuplicate)
@@ -570,11 +577,8 @@ class BlurDeformDialog(Dialog):
                         instanced=False,
                         lstMeshes=listResForDuplicate,
                         listToSelect=objsWithAttributes,
-                        addComboMeshes=None
+                        addComboMeshes=None,
                     )
-                    # self.blurDeformQueryMeshesWin.refreshWindow(
-                    #     listResForDuplicate, objsWithAttributes, None
-                    # )
                     objsToAdd = self.blurDeformQueryMeshesWin.listSelectedMeshes
                 else:
                     objsToAdd = objsWithAttributes
@@ -596,12 +600,8 @@ class BlurDeformDialog(Dialog):
                         instanced=True,
                         lstMeshes=selection,
                         listToSelect=selection,
-                        addComboMeshes=self.currentGeometries
-
+                        addComboMeshes=self.currentGeometries,
                     )
-                    # self.blurDeformQueryMeshesWin.refreshWindow(
-                    #     selection, selection, self.currentGeometries
-                    # )
                     selectedMeshes = self.blurDeformQueryMeshesWin.listSelectedMeshes
                     for geo, sourceMesh in selectedMeshes:
                         self.doAddNewFrame(self.currentBlurNode, sourceMesh, geo)
@@ -634,19 +634,31 @@ class BlurDeformDialog(Dialog):
             cmds.hide(toHide)
         self.exitEditMode()
 
-        self.refresh(selectTime=True, selTime=cmds.currentTime(q=True))
+        self.refresh(selectTime=True, selTime=cmds.currentTime(query=True))
 
     def doAddNewFrame(self, blurNode, currentGeom, targetMesh):
         print(blurNode, currentGeom, targetMesh)
-        prt ,= cmds.listRelatives(targetMesh, parent=True, path=True) or [None]
-        [cmds.setAttr(targetMesh+"."+att+axis, l=False) for att in "trs" for axis in " xyz"]
+        (prt,) = cmds.listRelatives(targetMesh, parent=True, path=True) or [None]
+        [
+            cmds.setAttr(targetMesh + "." + att + axis, lock=False)
+            for att in "trs"
+            for axis in " xyz"
+        ]
         if prt != currentGeom:
             cmds.parent(targetMesh, currentGeom)
-        cmds.makeIdentity(targetMesh, apply=True, translate=False, rotate=True, scale=False, normal=0, preserveNormals=True)
+        cmds.makeIdentity(
+            targetMesh,
+            apply=True,
+            translate=False,
+            rotate=True,
+            scale=False,
+            normal=0,
+            preserveNormals=True,
+        )
         if prt is not None:
             cmds.parent(targetMesh, prt)
         else:
-            cmds.parent(targetMesh, w=True)
+            cmds.parent(targetMesh, world=True)
 
         poseName = cmds.getAttr(self.currentPose + ".poseName")
 
@@ -664,7 +676,9 @@ class BlurDeformDialog(Dialog):
 
     def clearVectorMvts(self, currTime):
         listDeformationsIndices = list(
-            map(int, cmds.getAttr(self.currentPose + ".deformations", mi=True))
+            map(
+                int, cmds.getAttr(self.currentPose + ".deformations", multiIndices=True)
+            )
         )
         listDeformationsFrame = self.getListDeformationFrames()
         frameIndex = listDeformationsIndices[listDeformationsFrame.index(currTime)]
@@ -680,7 +694,7 @@ class BlurDeformDialog(Dialog):
                 "{currentPose}.deformations[{indDeform}].storedVectors".format(
                     **dicVal
                 ),
-                mi=True,
+                multiIndices=True,
             )
             or []
         )
@@ -694,12 +708,12 @@ class BlurDeformDialog(Dialog):
             )
 
     def addEmptyFrame(self):
-        deformList = cmds.getAttr(self.currentPose + ".deformations", mi=True)
+        deformList = cmds.getAttr(self.currentPose + ".deformations", multiIndices=True)
 
         listDeformationsIndices = list(map(int, deformList)) if deformList else []
-        currTime = cmds.currentTime(q=True)
+        currTime = cmds.currentTime(query=True)
 
-        dicVal = {"pose": self.currentPose}
+        dicVal: dict[str, Any] = {"pose": self.currentPose}
         dicVal["frame"] = (
             max(listDeformationsIndices) + 1 if listDeformationsIndices else 0
         )
@@ -708,10 +722,8 @@ class BlurDeformDialog(Dialog):
         if currTime in listDeformationsFrame:
             res = cmds.confirmDialog(
                 title="clear frame",
-                m="frame {0} exists, do you want to clear mvts?\nNo Undo".format(
-                    currTime
-                ),
-                b=("Yes", "No"),
+                message=f"frame {currTime} exists, do you want to clear mvts?\nNo Undo",
+                button=("Yes", "No"),
                 defaultButton="Yes",
                 cancelButton="No",
                 dismissString="No",
@@ -737,15 +749,17 @@ class BlurDeformDialog(Dialog):
 
         res = cmds.confirmDialog(
             title="delete",
-            m="Do you want to delete the frames {0}?\nNo Undo".format(framesToDelete),
-            b=("Yes", "No"),
+            message=f"Do you want to delete the frames {framesToDelete}?\nNo Undo",
+            button=("Yes", "No"),
             defaultButton="Yes",
             cancelButton="No",
             dismissString="No",
         )
         if res == "Yes":
             for currentFrameItem in self.uiFramesTW.selectedItems():
-                toDelete = str(currentFrameItem.data(0, QtCore.Qt.ItemDataRole.UserRole))
+                toDelete = str(
+                    currentFrameItem.data(0, QtCore.Qt.ItemDataRole.UserRole)
+                )
                 cmds.removeMultiInstance(toDelete, b=True)
             self.refresh()
 
@@ -754,8 +768,8 @@ class BlurDeformDialog(Dialog):
             poseName = cmds.getAttr(self.currentPose + ".poseName")
             res = cmds.confirmDialog(
                 title="delete",
-                m="Do you want to delete the pose [{0}]?\nNo Undo".format(poseName),
-                b=("Yes", "No"),
+                message=f"Do you want to delete the pose [{poseName}]?\nNo Undo",
+                button=("Yes", "No"),
                 defaultButton="Yes",
                 cancelButton="No",
                 dismissString="No",
@@ -767,19 +781,17 @@ class BlurDeformDialog(Dialog):
 
     def rmvMeshFromDeformer(self):
         blurNode = self.currentBlurNode
-        for nd in cmds.ls(sl=True, tr=True):
-            cmds.deformer(blurNode, e=True, remove=True, geometry=nd)
+        for nd in cmds.ls(selection=True, transforms=True):
+            cmds.deformer(blurNode, edit=True, remove=True, geometry=nd)
         self.refresh()
-        if not cmds.deformer(blurNode, q=True, g=True):
+        if not cmds.deformer(blurNode, query=True, geometry=True):
             cmds.delete(blurNode)
 
     def delete_sculpt(self):
         res = cmds.confirmDialog(
             title="delete",
-            m="Do you want to delete the blurNode [{0}]?\nNo Undo".format(
-                self.currentBlurNode
-            ),
-            b=("Yes", "No"),
+            message=f"Do you want to delete the blurNode [{self.currentBlurNode}]?\nNo Undo",
+            button=("Yes", "No"),
             defaultButton="Yes",
             cancelButton="No",
             dismissString="No",
@@ -796,9 +808,8 @@ class BlurDeformDialog(Dialog):
         listPoses = cmds.blurSculpt(self.currentBlurNode, query=True, listPoses=True)
         if not listPoses:
             listPoses = []
-        if listPoses and oldName:
-            if oldName in listPoses:
-                listPoses.remove(oldName)
+        if listPoses and oldName and (oldName in listPoses):
+            listPoses.remove(oldName)
         return theName not in listPoses
 
     def renamePose(self, item, column):
@@ -821,10 +832,15 @@ class BlurDeformDialog(Dialog):
 
     def refreshListFramesAndSelect(self, timeToSelect):
         listDeformationsFrame = sorted(self.getListDeformationFrames())
-        listCurrentFrames = [
-            float(self.uiFramesTW.topLevelItem(i).text(0))
-            for i in range(self.uiFramesTW.topLevelItemCount())
-        ]
+
+        listCurrentFrames = []
+        for i in range(self.uiFramesTW.topLevelItemCount()):
+            item = self.uiFramesTW.topLevelItem(i)
+            val = 0.0
+            if item is not None:
+                val = float(item.text(0))
+            listCurrentFrames.append(val)
+
         if listCurrentFrames != listDeformationsFrame:
             self.refreshListFrames()
             cmds.evalDeferred(partial(self.selectFrameTime, timeToSelect))
@@ -833,11 +849,12 @@ class BlurDeformDialog(Dialog):
         selectionDone = False
         for i in range(self.uiFramesTW.topLevelItemCount()):
             itemFrame = self.uiFramesTW.topLevelItem(i)
-            theTime = float(itemFrame.text(0))
-            if theTime == timeToSelect:
-                self.uiFramesTW.setCurrentItem(itemFrame)
-                selectionDone = True
-                break
+            if itemFrame is not None:
+                theTime = float(itemFrame.text(0))
+                if theTime == timeToSelect:
+                    self.uiFramesTW.setCurrentItem(itemFrame)
+                    selectionDone = True
+                    break
         if not selectionDone:
             self.uiFramesTW.selectionModel().clearSelection()
 
@@ -849,7 +866,7 @@ class BlurDeformDialog(Dialog):
         deformationType = cmds.getAttr(blurPose + ".deformationType")
         if deformationType == 0:
             inConnections = cmds.listConnections(
-                blurPose + ".poseMatrix", s=True, d=False
+                blurPose + ".poseMatrix", source=True, destination=False
             )
             if not inConnections:
                 val = "N/A"
@@ -865,18 +882,18 @@ class BlurDeformDialog(Dialog):
         self.uiDisconnectMatrixBTN.setVisible(deformationType == 0)
 
     def connectMatrix(self):
-        selection = cmds.ls(sl=True, tr=True)
+        selection = cmds.ls(selection=True, transforms=True)
         if selection:
             self.uiTransformLE.setText(selection[0])
             cmds.connectAttr(
                 selection[0] + ".matrix",
                 self.currentPose + ".poseMatrix",
-                f=True,
+                force=True,
             )
 
     def disConnectMatrix(self):
         inConnections = cmds.listConnections(
-            self.currentPose + ".poseMatrix", s=True, d=False, p=True
+            self.currentPose + ".poseMatrix", source=True, destination=False, plugs=True
         )
         if inConnections:
             cmds.disconnectAttr(inConnections[0], self.currentPose + ".poseMatrix")
@@ -887,9 +904,8 @@ class BlurDeformDialog(Dialog):
 
         if not listDeformationsFrame:
             listDeformationsFrame = []
-        if listDeformationsFrame and oldFrame:
-            if oldFrame in listDeformationsFrame:
-                listDeformationsFrame.remove(oldFrame)
+        if listDeformationsFrame and oldFrame and (oldFrame in listDeformationsFrame):
+            listDeformationsFrame.remove(oldFrame)
         return newFrame not in listDeformationsFrame
 
     def changeTheFrame(self, item, column):
@@ -897,7 +913,7 @@ class BlurDeformDialog(Dialog):
         try:
             floatFrame = float(newFrame)
         except ValueError:
-            cmds.confirmDialog(m="not a float", title="ERROR")
+            cmds.confirmDialog(message="not a float", title="ERROR")
             return
         frameChannel = str(item.data(0, QtCore.Qt.ItemDataRole.UserRole))
         oldFrame = cmds.getAttr(frameChannel + ".frame")
@@ -940,13 +956,13 @@ class BlurDeformDialog(Dialog):
         with extraWidgets.toggleBlockSignals([self.uiFramesTW]):
             self.uiFramesTW.clear()
             self.uiFramesTW.setColumnCount(4)
-            self.uiFramesTW.setHeaderLabels(["frame", "\u00D8", "gain", "offset"])
+            self.uiFramesTW.setHeaderLabels(["frame", "\u00d8", "gain", "offset"])
 
             listDeformationsFrame = self.getListDeformationFrames()
             listFramesViewPort = []
             if listDeformationsFrame:
                 listDeformationsIndices = cmds.getAttr(
-                    self.currentPose + ".deformations", mi=True
+                    self.currentPose + ".deformations", multiIndices=True
                 )
                 if not listDeformationsIndices:
                     listDeformationsIndices = []
@@ -970,7 +986,7 @@ class BlurDeformDialog(Dialog):
 
                     checkState = cmds.getAttr(
                         self.currentPose
-                        + ".deformations[{0}].frameEnabled".format(logicalFrameIndex)
+                        + f".deformations[{logicalFrameIndex}].frameEnabled"
                     )
                     if checkState:
                         frameItem.setCheckState(0, QtCore.Qt.CheckState.Checked)
@@ -980,8 +996,7 @@ class BlurDeformDialog(Dialog):
                     frameItem.setData(
                         0,
                         QtCore.Qt.ItemDataRole.UserRole,
-                        self.currentPose
-                        + ".deformations[{0}]".format(logicalFrameIndex),
+                        self.currentPose + f".deformations[{logicalFrameIndex}]",
                     )
                     frameItem.setText(2, "0.")
                     frameItem.setText(3, "0.")
@@ -989,10 +1004,8 @@ class BlurDeformDialog(Dialog):
                     storedVectorsIndices = (
                         cmds.getAttr(
                             self.currentPose
-                            + ".deformations[{0}].storedVectors".format(
-                                logicalFrameIndex
-                            ),
-                            mi=True,
+                            + f".deformations[{logicalFrameIndex}].storedVectors",
+                            multiIndices=True,
                         )
                         or []
                     )
@@ -1000,31 +1013,27 @@ class BlurDeformDialog(Dialog):
                     for ind in storedVectorsIndices:
                         vectorMovementsIndices = cmds.getAttr(
                             self.currentPose
-                            + ".deformations[{}].storedVectors[{}].multiVectorMovements".format(
-                                logicalFrameIndex, ind
-                            ),
-                            mi=True,
+                            + f".deformations[{logicalFrameIndex}].storedVectors[{ind}].multiVectorMovements",
+                            multiIndices=True,
                         )
                         if vectorMovementsIndices:
                             break
                     if not vectorMovementsIndices:
                         frameItem.setBackground(0, QtGui.QBrush(self.blueCol))
-                        frameItem.setText(1, "\u00D8")
+                        frameItem.setText(1, "\u00d8")
                         listFramesViewPort.append((deformFrame, True))
                     else:
                         listFramesViewPort.append((deformFrame, False))
 
                     self.uiFramesTW.addTopLevelItem(frameItem)
                     newWidgetGain = extraWidgets.SpinnerWidget(
-                        self.currentPose
-                        + ".deformations[{0}].gain".format(logicalFrameIndex),
+                        self.currentPose + f".deformations[{logicalFrameIndex}].gain",
                         singleStep=0.1,
                         precision=2,
                     )
                     newWidgetGain.setMinimumHeight(20)
                     newWidgetOffset = extraWidgets.SpinnerWidget(
-                        self.currentPose
-                        + ".deformations[{0}].offset".format(logicalFrameIndex),
+                        self.currentPose + f".deformations[{logicalFrameIndex}].offset",
                         singleStep=0.1,
                         precision=2,
                     )
@@ -1036,19 +1045,21 @@ class BlurDeformDialog(Dialog):
 
             vh = self.uiFramesTW.header()
             vh.setStretchLastSection(False)
-            QtCompat.QHeaderView.setSectionResizeMode(vh, vh.Stretch)
-            QtCompat.QHeaderView.setSectionResizeMode(vh, 0, vh.Stretch)
+
+            QtCompat.QHeaderView.setSectionResizeMode(vh, STRETCH)
+            QtCompat.QHeaderView.setSectionResizeMode(vh, 0, STRETCH)
             self.uiFramesTW.setColumnWidth(1, 20)
-            QtCompat.QHeaderView.setSectionResizeMode(vh, 1, vh.Fixed)
+            QtCompat.QHeaderView.setSectionResizeMode(vh, 1, FIXED)
             self.uiFramesTW.setColumnWidth(2, 50)
-            QtCompat.QHeaderView.setSectionResizeMode(vh, 2, vh.Fixed)
+            QtCompat.QHeaderView.setSectionResizeMode(vh, 2, FIXED)
             self.uiFramesTW.setColumnWidth(3, 50)
-            QtCompat.QHeaderView.setSectionResizeMode(vh, 3, vh.Fixed)
+            QtCompat.QHeaderView.setSectionResizeMode(vh, 3, FIXED)
             cmds.evalDeferred(partial(self.uiFramesTW.setColumnWidth, 1, 20))
             cmds.evalDeferred(partial(self.uiFramesTW.setColumnWidth, 2, 50))
             cmds.evalDeferred(partial(self.uiFramesTW.setColumnWidth, 3, 50))
 
     def refreshListPoses(self, selectLast=False):
+        channelItem = None
         with extraWidgets.toggleBlockSignals([self.uiPosesTW]):
             self.currentPose = ""
             self.uiPosesTW.clear()
@@ -1065,7 +1076,10 @@ class BlurDeformDialog(Dialog):
             dicVal = {"blurNode": self.currentBlurNode}
 
             posesIndices = list(
-                map(int, cmds.getAttr(self.currentBlurNode + ".poses", mi=True))
+                map(
+                    int,
+                    cmds.getAttr(self.currentBlurNode + ".poses", multiIndices=True),
+                )
             )
             for logicalInd in posesIndices:
                 dicVal["indPose"] = logicalInd
@@ -1120,21 +1134,24 @@ class BlurDeformDialog(Dialog):
             vh = self.uiPosesTW.header()
             vh.setStretchLastSection(False)
             # Qt.py compat
-            QtCompat.QHeaderView.setSectionResizeMode(vh, vh.Stretch)
-            QtCompat.QHeaderView.setSectionResizeMode(vh, 0, vh.Stretch)
+            QtCompat.QHeaderView.setSectionResizeMode(vh, STRETCH)
+            QtCompat.QHeaderView.setSectionResizeMode(vh, 0, STRETCH)
 
             self.uiPosesTW.setColumnWidth(1, 50)
-            QtCompat.QHeaderView.setSectionResizeMode(vh, 1, vh.Fixed)
+            QtCompat.QHeaderView.setSectionResizeMode(vh, 1, FIXED)
             self.uiPosesTW.setColumnWidth(2, 50)
-            QtCompat.QHeaderView.setSectionResizeMode(vh, 2, vh.Fixed)
+            QtCompat.QHeaderView.setSectionResizeMode(vh, 2, FIXED)
             cmds.evalDeferred(partial(self.uiPosesTW.setColumnWidth, 1, 50))
             cmds.evalDeferred(partial(self.uiPosesTW.setColumnWidth, 2, 50))
 
         if len(listPoses) > 0:
             if selectLast:
-                self.uiPosesTW.setCurrentItem(channelItem)
+                if channelItem is not None:
+                    self.uiPosesTW.setCurrentItem(channelItem)
             else:
-                self.uiPosesTW.setCurrentItem(self.uiPosesTW.topLevelItem(0))
+                top = self.uiPosesTW.topLevelItem(0)
+                if top is not None:
+                    self.uiPosesTW.setCurrentItem(top)
 
     def changedSelection(self, item, column):
         self.currentBlurNode = str(item.text(0))
@@ -1145,7 +1162,7 @@ class BlurDeformDialog(Dialog):
         self.uiEnvelopeWg.move(50, 0)
         self.uiEnvelopeWg.resize(50, 18)
 
-        if not self.uiBlurNodesTW.multiSelection:
+        if not self.treeHasMultiSelection:
             self.uiEnvelopeWg.doConnectAttrSpinner(self.currentBlurNode + ".envelope")
             self.refreshListPoses()
         else:
@@ -1168,7 +1185,7 @@ class BlurDeformDialog(Dialog):
             blurNodes = cmds.ls(type="blurSculpt")
             blurNodesSorted = []
             for blrNode in blurNodes:
-                geos, geoIndices = self.getGeom(blrNode, transform=True)
+                geos, _geoIndices = self.getGeom(blrNode, transform=True)
                 if geos:
                     blurNodesSorted.append((" - ".join(geos), blrNode))
             blurNodesSorted.sort()
@@ -1185,40 +1202,49 @@ class BlurDeformDialog(Dialog):
     def doubleClickChannel(self, item, column):
         blurNode = str(item.text(0))
         if column == 1:
-            geos, geosIndices = self.getGeom(blurNode, transform=True)
+            geos, _geosIndices = self.getGeom(blurNode, transform=True)
             toSelect = geos
         else:
             toSelect = blurNode
         cmds.select(toSelect)
 
     def getGeom(self, currentBlurNode, transform=False):
-        lstMeshes = cmds.deformer(currentBlurNode, q=True, g=True)
+        lstMeshes = cmds.deformer(currentBlurNode, query=True, geometry=True)
         if transform and lstMeshes:
             lstMeshes = [
-                cmds.listRelatives(msh, path=True, p=True)[0] for msh in lstMeshes
+                cmds.listRelatives(msh, path=True, parent=True)[0] for msh in lstMeshes
             ]
-        lstIndices = cmds.deformer(currentBlurNode, q=True, gi=True)
+        lstIndices = cmds.deformer(currentBlurNode, query=True, geometryIndices=True)
         return (lstMeshes, lstIndices)
 
     def doSelectBlurNode(self, theBlurNode):
-        print(" doSelectBlurNode [{}]".format(theBlurNode))
-        blurNodes = [
-            self.uiBlurNodesTW.topLevelItem(ind).text(0)
-            for ind in range(self.uiBlurNodesTW.topLevelItemCount())
-        ]
+        print(f" doSelectBlurNode [{theBlurNode}]")
+
+        blurNodes = []
+        for ind in range(self.uiBlurNodesTW.topLevelItemCount()):
+            item = self.uiBlurNodesTW.topLevelItem(ind)
+            val = ""
+            if item is not None:
+                val = item.text(0)
+            blurNodes.append(val)
+
         if theBlurNode in blurNodes:
             ind = blurNodes.index(theBlurNode)
             item = self.uiBlurNodesTW.topLevelItem(ind)
-            self.uiBlurNodesTW.setCurrentItem(item)
-            self.changedSelection(item, 0)
+            if item is not None:
+                self.uiBlurNodesTW.setCurrentItem(item)
+                self.changedSelection(item, 0)
 
     def selectFromScene(self):
-        currentSel = cmds.ls(sl=True)
+        currentSel = cmds.ls(selection=True)
         if len(currentSel) == 1:
-            self.uiBlurNodesTW.setSelectionMode(1)
-            self.uiBlurNodesTW.multiSelection = False
+            self.uiBlurNodesTW.setSelectionMode(
+                QtWidgets.QAbstractItemView.SelectionMode.SingleSelection
+            )
+            self.treeHasMultiSelection = False
             obj = currentSel
             hist = cmds.listHistory(obj)
+            blurSculpts = []
             if hist:
                 blurSculpts = cmds.ls(hist, type="blurSculpt")
 
@@ -1244,7 +1270,15 @@ class BlurDeformDialog(Dialog):
             nameSpaceSplit = geo.split(":")
             dupName = "EDIT_" + nameSpaceSplit[-1]
             dup = cmds.duplicate(geo, name=dupName)[0]
-            cmds.makeIdentity(dup, apply=True, translate=False, rotate=True, scale=False, normal=0, preserveNormals=True)
+            cmds.makeIdentity(
+                dup,
+                apply=True,
+                translate=False,
+                rotate=True,
+                scale=False,
+                normal=0,
+                preserveNormals=True,
+            )
             cmds.addAttr(dup, longName="blurSculptNode", dataType="string")
             cmds.setAttr(dup + ".blurSculptNode", edit=True, keyable=True)
             cmds.setAttr(dup + ".blurSculptNode", self.currentBlurNode, type="string")
@@ -1274,26 +1308,17 @@ class BlurDeformDialog(Dialog):
                 poseName = cmds.getAttr(self.currentPose + ".poseName")
                 geoIndex = (
                     cmds.getAttr(geo + ".blurSculptIndex")
-                    if cmds.attributeQuery("blurSculptIndex", node=geo, ex=True)
+                    if cmds.attributeQuery("blurSculptIndex", node=geo, exists=True)
                     else -1
                 )
                 if geoIndex > -1:
-                    newName = "{}_Ind{}_{}_f{}_".format(
-                        self.currentBlurNode,
-                        geoIndex,
-                        poseName,
-                        int(cmds.currentTime(q=True)),
-                    )
+                    newName = f"{self.currentBlurNode}_Ind{geoIndex}_{poseName}_f{int(cmds.currentTime(q=True))}_"
                 else:
-                    newName = "{}_{}_f{}_".format(
-                        self.currentBlurNode,
-                        poseName,
-                        int(cmds.currentTime(q=True)),
-                    )
+                    newName = f"{self.currentBlurNode}_{poseName}_f{int(cmds.currentTime(q=True))}_"
                 cmds.rename(geo, newName)
             self.resForDuplicate = []
 
-        cmds.showHidden(self.currentGeometries, a=True)
+        cmds.showHidden(self.currentGeometries, above=True)
         cmds.selectMode(object=True)
 
     # ------------------- REFRESH ----------------------------------------------------
@@ -1310,24 +1335,28 @@ class BlurDeformDialog(Dialog):
             self.uiPosesTW.setColumnCount(3)
             self.uiPosesTW.setHeaderLabels(["pose", "gain", "offset"])
             self.uiFramesTW.setColumnCount(4)
-            self.uiFramesTW.setHeaderLabels(["frame", "\u00D8", "gain", "offset"])
+            self.uiFramesTW.setHeaderLabels(["frame", "\u00d8", "gain", "offset"])
 
             self.fillTreeOfBlurNodes()
 
-            blurNodes = [
-                self.uiBlurNodesTW.topLevelItem(ind).text(0)
-                for ind in range(self.uiBlurNodesTW.topLevelItemCount())
-            ]
+            blurNodes = []
+            for ind in range(self.uiBlurNodesTW.topLevelItemCount()):
+                item = self.uiBlurNodesTW.topLevelItem(ind)
+                if item is not None:
+                    blurNodes.append(item.text(0))
 
             if self.currentBlurNode in blurNodes:
                 ind = blurNodes.index(self.currentBlurNode)
                 item = self.uiBlurNodesTW.topLevelItem(ind)
-                self.uiBlurNodesTW.setCurrentItem(item)
-                self.changedSelection(item, 0)
+                if item is not None:
+                    self.uiBlurNodesTW.setCurrentItem(item)
+                    self.changedSelection(item, 0)
 
                 foundPose = False
                 for i in range(self.uiPosesTW.topLevelItemCount()):
                     itemPose = self.uiPosesTW.topLevelItem(i)
+                    if itemPose is None:
+                        continue
                     thePose = str(itemPose.data(0, QtCore.Qt.ItemDataRole.UserRole))
                     if thePose == currentPose:
                         foundPose = True
@@ -1352,71 +1381,88 @@ class BlurDeformDialog(Dialog):
             self.uiPoseGB.setMaximumHeight(20)
 
     # ------------------- POPUP ----------------------------------------------------
-    def create_popup_menu(self, parent=None):
-        self.popup_menu = QtWidgets.QMenu(parent)
-        self.popup_menu.addAction(
-            utils.ICONS["toFrame"], "jumpToFrame (Mid click)", self.jumpToFrame
+    def create_popup_menu(self):
+
+        ssa = []  # single select actions
+        ssa.append(
+            self.popup_menu.addAction(
+                utils.ICONS["toFrame"], "JumpToFrame (Middle click)", self.jumpToFrame
+            )
         )
-        self.popup_menu.addAction(
-            "duplicate frame (Ctrl Drag in timeLine)", self.doDuplicate
+        ssa.append(
+            self.popup_menu.addAction(
+                "Duplicate frame (Ctrl Drag in timeLine)", self.doDuplicate
+            )
         )
-        self.popup_menu.addAction("select influenced vertices", self.selectVertices)
+        ssa.append(
+            self.popup_menu.addAction("Select influenced vertices", self.selectVertices)
+        )
+        ssa.append(self.popup_menu.addSeparator())
+        ssa.append(
+            self.popup_menu.addAction(
+                "Set vertices to  " + "\u00d8" + "  blank   (NO UNDO)",
+                self.removeSelectedVerticesFromFrame,
+            )
+        )
+        ssa.append(
+            self.popup_menu.addAction(
+                "Set vertices to inbetween (NO UNDO)",
+                self.setSelectedVerticestoInBetweenFrame,
+            )
+        )
+        ssa.append(self.popup_menu.addSeparator())
+        ssa.append(self.popup_menu.addAction("Copy deltas", self.deltasCopy))
+
+        pa = []  # paste actions
+        pa.append(self.popup_menu.addAction("Paste deltas", self.deltasPaste))
+        pa.append(self.popup_menu.addSeparator())
+
+        self.popup_menu.addAction("Bake gain", partial(self.bake, "gain"))
+        self.popup_menu.addAction("Bake offset", partial(self.bake, "offset"))
         self.popup_menu.addSeparator()
         self.popup_menu.addAction(
-            "set vertices to  " + "\u00D8" + "  blank   (NO UNDO)",
-            self.removeSelectedVerticesFromFrame,
-        )
-        self.popup_menu.addAction(
-            "set vertices to inbetween (NO UNDO)",
-            self.setSelectedVerticestoInBetweenFrame,
-        )
-        self.popup_menu.addSeparator()
-        self.popup_menu.addAction("copy deltas", self.deltasCopy)
-        self.popup_menu.addAction("paste deltas", self.deltasPaste)
-        self.popup_menu.addSeparator()
-        self.popup_menu.addAction("bake gain", partial(self.bake, "gain"))
-        self.popup_menu.addAction("bake offset", partial(self.bake, "offset"))
-        self.popup_menu.addSeparator()
-        self.popup_menu.addAction(
-            utils.ICONS["Delete"], "delete (NO UNDO)", self.delete_frame
+            utils.ICONS["Delete"], "Delete (NO UNDO)", self.delete_frame
         )
 
-        self.popup_option = QtWidgets.QMenu(parent)
+        self._single_select_actions = ssa
+        self._paste_actions = pa
+
         newAction = self.popup_option.addAction("keep Shapes", self.doKeepShapes)
+        assert newAction is not None
         newAction.setCheckable(True)
+
         self.popup_option.addSeparator()
         self.popup_option.addAction(
-            utils.ICONS["backUp"], "backUp all Shapes", self.backUp
+            utils.ICONS["backUp"], "BackUp all Shapes", self.backUp
         )
         self.popup_option.addAction(
-            utils.ICONS["restore"], "restore from backUp", self.restoreBackUp
+            utils.ICONS["restore"], "Restore from backUp", self.restoreBackUp
         )
         self.popup_option.addSeparator()
-        self.popup_option.addAction("store xml file", self.callSaveXml)
-        self.popup_option.addAction("retrieve xml file", self.callOpenXml)
+        self.popup_option.addAction("Store xml file", self.callSaveXml)
+        self.popup_option.addAction("Retrieve xml file", self.callOpenXml)
         self.popup_option.addSeparator()
-        self.popup_option.addAction(
-            "set distance offset [{0}]".format(self.offset),
-            self.setDistanceOffset,
+        self._doff_Action = self.popup_option.addAction(
+            f"Set distance offset [{self.offset}]", self.setDistanceOffset
         )
 
+        setChecked = False
         if cmds.optionVar(exists="blurScluptKeep"):
-            setChecked = cmds.optionVar(q="blurScluptKeep") == 1
-        else:
-            setChecked = False
+            setChecked = cmds.optionVar(query="blurScluptKeep") == 1
         self.keepShapes = setChecked
         newAction.setChecked(setChecked)
+
         self.uiOptionsBTN.mousePressEvent = self.popMenuMousePressEvent
 
     def setDistanceOffset(self):
-        cmds.promptDialog(m="set distance", text="{0}".format(self.offset))
-        val = cmds.promptDialog(q=True, text=True)
+        cmds.promptDialog(message="set distance", text=f"{self.offset}")
+        val = cmds.promptDialog(query=True, text=True)
         try:
             val = float(val)
             self.offset = val
-            self.popup_option.actions()[5].setText(
-                "set distance offset [{0}]".format(self.offset)
-            )
+
+            if self._doff_Action is not None:
+                self._doff_Action.setText(f"Set distance offset [{self.offset}]")
             cmds.optionVar(floatValue=["blurScluptOffset", self.offset])
         except Exception:
             pass
@@ -1425,7 +1471,7 @@ class BlurDeformDialog(Dialog):
         self.popup_option.exec_(event.globalPos())
 
     def storeXmlFileOfPoses(self):
-        sceneName = cmds.file(q=True, sceneName=True)
+        sceneName = cmds.file(query=True, sceneName=True)
         splt = sceneName.split("/")
         startDir = "/".join(splt[:-1])
         res = cmds.fileDialog2(
@@ -1453,7 +1499,7 @@ class BlurDeformDialog(Dialog):
                 doc.writexml(out, indent="\n", addindent="\t", newl="")
 
     def retrieveXml(self):
-        sceneName = cmds.file(q=True, sceneName=True)
+        sceneName = cmds.file(query=True, sceneName=True)
         splt = sceneName.split("/")
         startDir = "/".join(splt[:-1])
         res = cmds.fileDialog2(
@@ -1474,7 +1520,7 @@ class BlurDeformDialog(Dialog):
     def retrieveblurXml(self, root):
         dicVal = {"blurNode": self.currentBlurNode}
 
-        pses = cmds.getAttr(self.currentBlurNode + ".poses", mi=True)
+        pses = cmds.getAttr(self.currentBlurNode + ".poses", multiIndices=True)
         dicPoses = {}
         newInd = 0
         if pses:
@@ -1534,9 +1580,9 @@ class BlurDeformDialog(Dialog):
                                 "{blurNode}.poses[{indPose}].poseMatrix".format(
                                     **dicVal
                                 ),
-                                f=True,
+                                force=True,
                             )
-                        except Exception:
+                        except RuntimeError:
                             pass
                 else:
                     dicVal["indPose"] = dicPoses[poseName]
@@ -1545,7 +1591,7 @@ class BlurDeformDialog(Dialog):
                 newFrameInd = 0
                 listDeformationsIndices = cmds.getAttr(
                     "{blurNode}.poses[{indPose}].deformations".format(**dicVal),
-                    mi=True,
+                    multiIndices=True,
                 )
                 if listDeformationsIndices:
                     for logicalFrameIndex in listDeformationsIndices:
@@ -1597,17 +1643,17 @@ class BlurDeformDialog(Dialog):
                             **dicVal
                         )
                         mvtIndices = cmds.getAttr(
-                            frameName + ".vectorMovements", mi=True
+                            frameName + ".vectorMovements", multiIndices=True
                         )
                         if mvtIndices:
                             mvtIndices = list(map(int, mvtIndices))
                             for indVtx in mvtIndices:
                                 cmds.removeMultiInstance(
-                                    frameName + ".vectorMovements[{0}]".format(indVtx),
+                                    frameName + f".vectorMovements[{indVtx}]",
                                     b=True,
                                 )
 
-                    vector_tag = list(iter(frame_tag))[0]
+                    vector_tag = next(iter(frame_tag))
                     for vectag in list(iter(vector_tag)):
                         index = int(vectag.get("index"))
                         dicVal["vecInd"] = index
@@ -1617,7 +1663,7 @@ class BlurDeformDialog(Dialog):
                             "{blurNode}.poses[{indPose}].deformations[{frameInd}].vectorMovements[{vecInd}]".format(
                                 **dicVal
                             ),
-                            *floatVal
+                            *floatVal,
                         )
 
     def storeInfoBlurSculpt(self, doc, blurNode, inputPoseFramesIndices=None):
@@ -1629,7 +1675,7 @@ class BlurDeformDialog(Dialog):
         geomIndices = " - ".join(map(str, geoIndices))
         blurNode_tag.setAttribute("geom", geom)
         blurNode_tag.setAttribute("geomIndices", geomIndices)
-        nbVertices = cmds.polyEvaluate(geom, v=True)
+        nbVertices = cmds.polyEvaluate(geom, vertex=True)
         blurNode_tag.setAttribute("nbVertices", nbVertices)
 
         listPoses = cmds.blurSculpt(blurNode, query=True, listPoses=True)
@@ -1637,7 +1683,9 @@ class BlurDeformDialog(Dialog):
             return blurNode_tag
         dicVal = {"blurNode": blurNode}
 
-        posesIndices = list(map(int, cmds.getAttr(blurNode + ".poses", mi=True)))
+        posesIndices = list(
+            map(int, cmds.getAttr(blurNode + ".poses", multiIndices=True))
+        )
         if inputPoseFramesIndices:
             posesIndices = list(inputPoseFramesIndices.keys())
 
@@ -1670,9 +1718,9 @@ class BlurDeformDialog(Dialog):
 
             inConnections = cmds.listConnections(
                 "{blurNode}.poses[{indPose}].poseMatrix".format(**dicVal),
-                s=True,
-                d=False,
-                p=True,
+                source=True,
+                destination=False,
+                plugs=True,
             )
             if not inConnections:
                 val = "N/A"
@@ -1682,7 +1730,7 @@ class BlurDeformDialog(Dialog):
 
             listDeformationsIndices = cmds.getAttr(
                 "{blurNode}.poses[{indPose}].deformations".format(**dicVal),
-                mi=True,
+                multiIndices=True,
             )
             if inputPoseFramesIndices:
                 listDeformationsIndices = inputPoseFramesIndices[logicalInd]
@@ -1729,7 +1777,7 @@ class BlurDeformDialog(Dialog):
                         "{blurNode}.poses[{indPose}].deformations[{frameInd}].storedVectors".format(
                             **dicVal
                         ),
-                        mi=True,
+                        multiIndices=True,
                     )
                     or []
                 )
@@ -1742,7 +1790,7 @@ class BlurDeformDialog(Dialog):
                         "{blurNode}.poses[{indPose}].deformations[{frameInd}].storedVectors[{indexGeo}].multiVectorMovements".format(
                             **dicVal
                         ),
-                        mi=True,
+                        multiIndices=True,
                     )
                     if indicesVectorMvt:
                         vector_tag = doc.createElement("multiVectorMovements")
@@ -1774,7 +1822,7 @@ class BlurDeformDialog(Dialog):
             for theBlurNode in selectedItems:
                 if not pBar.update():
                     break
-                blurGrp = cmds.createNode("transform", n="{0}_".format(theBlurNode))
+                blurGrp = cmds.createNode("transform", name=f"{theBlurNode}_")
 
                 geos, geoIndices = self.getGeom(theBlurNode, transform=True)
                 geom = " - ".join(geos)
@@ -1796,10 +1844,10 @@ class BlurDeformDialog(Dialog):
                 listPoses = cmds.blurSculpt(theBlurNode, query=True, listPoses=True)
                 if not listPoses:
                     return
-                dicVal = {"blurNode": theBlurNode}
+                dicVal: dict[str, Any] = {"blurNode": theBlurNode}
 
                 posesIndices = list(
-                    map(int, cmds.getAttr(theBlurNode + ".poses", mi=True))
+                    map(int, cmds.getAttr(theBlurNode + ".poses", multiIndices=True))
                 )
                 # first store positions
                 storedStates = {}
@@ -1832,8 +1880,8 @@ class BlurDeformDialog(Dialog):
                     )
                     thePoseGrp = cmds.createNode(
                         "transform",
-                        n="{0}_{1}_".format(theBlurNode, thePose),
-                        p=blurGrp,
+                        name=f"{theBlurNode}_{thePose}_",
+                        parent=blurGrp,
                     )
 
                     cmds.addAttr(
@@ -1852,9 +1900,9 @@ class BlurDeformDialog(Dialog):
 
                     inConnections = cmds.listConnections(
                         "{blurNode}.poses[{indPose}].poseMatrix".format(**dicVal),
-                        s=True,
-                        d=False,
-                        p=True,
+                        source=True,
+                        destination=False,
+                        plugs=True,
                     )
                     if not inConnections:
                         val = "N/A"
@@ -1866,7 +1914,7 @@ class BlurDeformDialog(Dialog):
 
                     listDeformationsIndices = cmds.getAttr(
                         "{blurNode}.poses[{indPose}].deformations".format(**dicVal),
-                        mi=True,
+                        multiIndices=True,
                     )
                     if not listDeformationsIndices:
                         continue
@@ -1889,7 +1937,11 @@ class BlurDeformDialog(Dialog):
                         val = storedStates[realAtt]  # cmds.getAttr (realAtt)
                         cmds.setAttr(thePoseGrp + "." + att, val)
                         inConn = cmds.listConnections(
-                            realAtt, s=True, d=False, c=True, scn=False
+                            realAtt,
+                            source=True,
+                            destination=False,
+                            connections=True,
+                            skipConversionNodes=False,
                         )
                         if inConn:
                             cmds.connectAttr(inConn[0], thePoseGrp + "." + att)
@@ -1928,11 +1980,9 @@ class BlurDeformDialog(Dialog):
                         # end vals --------------------------------------------------------------------------------------------
                         cmds.currentTime(frame)
 
-                        frameName = "{}_{}_f{}_".format(
-                            theBlurNode, thePose, int(frame)
-                        )
+                        frameName = f"{theBlurNode}_{thePose}_f{int(frame)}_"
                         theFrameGrp = cmds.createNode(
-                            "transform", n=frameName, p=thePoseGrp
+                            "transform", name=frameName, parent=thePoseGrp
                         )
 
                         storedVectorsIndices = (
@@ -1940,7 +1990,7 @@ class BlurDeformDialog(Dialog):
                                 "{blurNode}.poses[{indPose}].deformations[{frameInd}].storedVectors".format(
                                     **dicVal
                                 ),
-                                mi=True,
+                                multiIndices=True,
                             )
                             or []
                         )
@@ -1948,12 +1998,7 @@ class BlurDeformDialog(Dialog):
                             if indGeo in geoIndices:  # if it's actually valid
                                 theGeo = blurNodeIndexToMesh[int(indGeo)]
                                 theGeoShortName = theGeo.split(":")[-1]
-                                frameGeoName = "{}_{}_f{}_{}".format(
-                                    theBlurNode,
-                                    thePose,
-                                    int(frame),
-                                    theGeoShortName,
-                                )
+                                frameGeoName = f"{theBlurNode}_{thePose}_f{int(frame)}_{theGeoShortName}"
                                 if withBlendShape:
                                     (deform,) = cmds.duplicate(theGeo, name="deform")
                                     cmds.setAttr(theBlurNode + ".envelope", 0)
@@ -2046,7 +2091,11 @@ class BlurDeformDialog(Dialog):
                             val = storedStates[realAtt]  # cmds.getAttr (realAtt)
                             cmds.setAttr(theFrameGrp + "." + att, val)
                             inConn = cmds.listConnections(
-                                realAtt, s=True, d=False, c=True, scn=False
+                                realAtt,
+                                source=True,
+                                destination=False,
+                                connections=True,
+                                skipConversionNodes=False,
                             )
                             if inConn:
                                 cmds.connectAttr(inConn[0], theFrameGrp + "." + att)
@@ -2060,20 +2109,20 @@ class BlurDeformDialog(Dialog):
     def restoreBackUp(self, forceTransform=True):
         theBlurNode = self.currentBlurNode
 
-        geos, geoIndices = self.getGeom(theBlurNode, transform=True)
+        geos, _geoIndices = self.getGeom(theBlurNode, transform=True)
 
         selectedGeometries = [
             el
-            for el in cmds.ls(sl=True, tr=True, l=True)
+            for el in cmds.ls(selection=True, transforms=True, long=True)
             if cmds.listRelatives(el, type="mesh")
         ]
         if not selectedGeometries:
-            cmds.confirmDialog(t="Fail", m="select geometries to restore")
+            cmds.confirmDialog(title="Fail", message="select geometries to restore")
             return
 
         dicVal = {"blurNode": theBlurNode}
 
-        posesIndices = cmds.getAttr(theBlurNode + ".poses", mi=True)
+        posesIndices = cmds.getAttr(theBlurNode + ".poses", multiIndices=True)
         if posesIndices:
             posesIndices = list(map(int, posesIndices))
             poseNames = [
@@ -2107,7 +2156,7 @@ class BlurDeformDialog(Dialog):
 
             frame = float(frame[1:])
 
-            if cmds.attributeQuery("sourceMesh", node=geom, ex=True):
+            if cmds.attributeQuery("sourceMesh", node=geom, exists=True):
                 sourceMesh = cmds.getAttr(geom + ".sourceMesh")
                 if cmds.objExists(sourceMesh):
                     deformedGeometry = sourceMesh
@@ -2115,7 +2164,9 @@ class BlurDeformDialog(Dialog):
             if poseName not in poseNames:
                 local = True
                 poseTransform = ""
-                if prt and cmds.attributeQuery("deformationType", node=prt, ex=True):
+                if prt and cmds.attributeQuery(
+                    "deformationType", node=prt, exists=True
+                ):
                     local = cmds.getAttr(prt + ".deformationType") == 0
 
                 self.addNewPose(
@@ -2126,7 +2177,7 @@ class BlurDeformDialog(Dialog):
                 )
 
                 posesIndices = list(
-                    map(int, cmds.getAttr(theBlurNode + ".poses", mi=True))
+                    map(int, cmds.getAttr(theBlurNode + ".poses", multiIndices=True))
                 )
                 poseNames = [
                     cmds.getAttr("{blurNode}.poses[{i}].poseName".format(i=i, **dicVal))
@@ -2139,7 +2190,7 @@ class BlurDeformDialog(Dialog):
                     if not parentNode:
                         continue
 
-                    if cmds.attributeQuery("poseMatrix", node=parentNode, ex=True):
+                    if cmds.attributeQuery("poseMatrix", node=parentNode, exists=True):
                         poseMatrixConn = cmds.getAttr(parentNode + ".poseMatrix")
                         if cmds.objExists(poseMatrixConn):
                             try:
@@ -2148,17 +2199,17 @@ class BlurDeformDialog(Dialog):
                                     "{blurNode}.poses[{indPose}].poseMatrix".format(
                                         **dicVal
                                     ),
-                                    f=True,
+                                    force=True,
                                 )
-                            except Exception:
+                            except RuntimeError:
                                 pass
 
                     for att in ["poseGain", "poseOffset", "poseEnabled"]:
-                        if cmds.attributeQuery(att, node=parentNode, ex=True):
+                        if cmds.attributeQuery(att, node=parentNode, exists=True):
                             dicVal["att"] = att
                             toRestore[
                                 "{blurNode}.poses[{indPose}].{att}".format(**dicVal)
-                            ] = (parentNode + "." + att)
+                            ] = parentNode + "." + att
             else:
                 dicVal["indPose"] = posesIndices[poseNames.index(poseName)]
 
@@ -2188,8 +2239,8 @@ class BlurDeformDialog(Dialog):
             # find the index of frame
             rootAtt = "{blurNode}.poses[{indPose}].deformations".format(**dicVal)
             allFrames = {
-                cmds.getAttr("{}[{}].frame".format(rootAtt, indexFrame)): indexFrame
-                for indexFrame in cmds.getAttr(rootAtt, mi=True)
+                cmds.getAttr(f"{rootAtt}[{indexFrame}].frame"): indexFrame
+                for indexFrame in cmds.getAttr(rootAtt, multiIndices=True)
             }
             dicVal["frameInd"] = allFrames[frame]
             # store attributes
@@ -2197,21 +2248,27 @@ class BlurDeformDialog(Dialog):
                 if not parentNode:
                     continue
                 for att in ["gain", "offset", "frameEnabled"]:
-                    if cmds.attributeQuery(att, node=parentNode, ex=True):
+                    if cmds.attributeQuery(att, node=parentNode, exists=True):
                         dicVal["att"] = att
                         toRestore[
                             "{blurNode}.poses[{indPose}].deformations[{frameInd}].{att}".format(
                                 **dicVal
                             )
-                        ] = (parentNode + "." + att)
+                        ] = parentNode + "." + att
 
         # restore attributes
         for attDest, attSrc in toRestore.items():
             val = cmds.getAttr(attSrc)
             cmds.setAttr(attDest, val)
-            inConn = cmds.listConnections(attSrc, s=True, d=False, c=True, scn=False)
+            inConn = cmds.listConnections(
+                attSrc,
+                source=True,
+                destination=False,
+                connections=True,
+                skipConversionNodes=False,
+            )
             if inConn:
-                cmds.connectAttr(inConn[0], attDest, f=True)
+                cmds.connectAttr(inConn[0], attDest, force=True)
 
         cmds.evalDeferred(self.refresh)
 
@@ -2224,24 +2281,28 @@ class BlurDeformDialog(Dialog):
         pos = event.pos()
         globalPos = event.globalPos()
         self.clickedItem = self.uiFramesTW.itemAt(pos)
-        self.popup_menu.fromFrame = False
         nbSelectedFrames = len(self.uiFramesTW.selectedItems())
         self.launchPopupMenu(globalPos, nbSelectedFrames)
 
     def launchPopupMenu(self, posi, nbSelectedFrames=1):
         self.applyScriptJob = False
-        self.popup_menu.multiSelection = nbSelectedFrames > 1
-        self.popup_menu.somethingSelected = nbSelectedFrames > 0
 
-        for i in range(0, 8):
-            self.popup_menu.actions()[i].setVisible(not self.popup_menu.multiSelection)
-        for i in range(10, 13):
-            self.popup_menu.actions()[i].setVisible(not self.popup_menu.fromFrame)
-        # paste deltas
-        for i in range(0, 14):
-            self.popup_menu.actions()[i].setEnabled(self.popup_menu.somethingSelected)
+        multiSelection = nbSelectedFrames > 1
+        somethingSelected = nbSelectedFrames > 0
 
-        self.popup_menu.actions()[-6].setEnabled(self.copiedFrame != "")
+        for act in self.popup_menu.actions():
+            act.setEnabled(somethingSelected)
+
+        for act in self._single_select_actions:
+            if act is not None:
+                act.setVisible(not multiSelection)
+
+        paste_enabled = self.copiedFrame != ""
+        for act in self._paste_actions:
+            if act is not None:
+                act.setVisible(not multiSelection)
+                act.setEnabled(paste_enabled)
+
         self.popup_menu.exec_(posi)
 
     def jumpToFrame(self):
@@ -2251,10 +2312,12 @@ class BlurDeformDialog(Dialog):
         cmds.currentTime(frameIndex)
 
     def selectVertices(self):
+        if not self.clickedItem:
+            return
         frameChannel = str(self.clickedItem.data(0, QtCore.Qt.ItemDataRole.UserRole))
         toSelect = []
         storedVectorsIndices = (
-            cmds.getAttr(frameChannel + ".storedVectors", mi=True) or []
+            cmds.getAttr(frameChannel + ".storedVectors", multiIndices=True) or []
         )
 
         indicesMeshes = sorted(
@@ -2263,18 +2326,16 @@ class BlurDeformDialog(Dialog):
         indexToMesh = {}
         for ind, msh in indicesMeshes:
             indexToMesh[ind] = msh
-        toHilite=[]
+        toHilite = []
         for ind in storedVectorsIndices:
             if ind in indexToMesh:
                 vertices = cmds.getAttr(
-                    frameChannel
-                    + ".storedVectors[{}].multiVectorMovements".format(ind),
-                    mi=True,
+                    frameChannel + f".storedVectors[{ind}].multiVectorMovements",
+                    multiIndices=True,
                 )
                 if vertices:
                     toSelect += [
-                        "{}.vtx[{}]".format(indexToMesh[ind], el)
-                        for el in orderMelList(vertices)
+                        f"{indexToMesh[ind]}.vtx[{el}]" for el in orderMelList(vertices)
                     ]
                     toHilite.append(indexToMesh[ind])
 
@@ -2303,7 +2364,6 @@ class BlurDeformDialog(Dialog):
             modal=False,
             instanced=True,
         )
-        #self.addPoseWin.refreshWindow()
 
     def callSaveXml(self):
         self.toRestore = []
@@ -2325,7 +2385,7 @@ class BlurDeformDialog(Dialog):
 
         self.saveXmlWin.setEnabled(True)
         self.saveXmlWin.setUpFilePicker(store=True)
-        if self.uiBlurNodesTW.multiSelection:
+        if self.treeHasMultiSelection:
             selectedItems = [el.text(0) for el in self.uiBlurNodesTW.selectedItems()]
             self.saveXmlWin.refreshTree(selectedItems)
         else:
@@ -2354,7 +2414,7 @@ class BlurDeformDialog(Dialog):
 
     # ------------------- INIT ----------------------------------------------------
     def __init__(self, parent=None):
-        super(BlurDeformDialog, self).__init__(parent)
+        super().__init__(parent)
 
         self.addTimeLine = True
         self.applyScriptJob = True
@@ -2374,7 +2434,7 @@ class BlurDeformDialog(Dialog):
 
         self.offset = 0.001
         if cmds.optionVar(exists="blurScluptOffset"):
-            self.offset = cmds.optionVar(q="blurScluptOffset")
+            self.offset = cmds.optionVar(query="blurScluptOffset")
 
         # load the ui
         QtCompat.loadUi(utils.getUiFile(__file__), self)
@@ -2399,9 +2459,19 @@ class BlurDeformDialog(Dialog):
         self.uiOptionsBTN.setIcon(utils.ICONS["gear"])
         self.uiOptionsBTN.setText("")
 
-        self.uiFramesTW.setSelectionMode(QtWidgets.QAbstractItemView.SelectionMode.ExtendedSelection)
+        self.uiFramesTW.setSelectionMode(
+            QtWidgets.QAbstractItemView.SelectionMode.ExtendedSelection
+        )
+
+        self.popup_menu = QtWidgets.QMenu()
+        self.popup_option = QtWidgets.QMenu()
+
+        self._doff_Action: QtGui.QAction | None = None
+        self._single_select_actions: list[QtGui.QAction | None] = []
+        self._paste_actions: list[QtGui.QAction | None] = []
 
         self.create_popup_menu()
+
         self.uiFramesTW.contextMenuEvent = self.on_context_menu
 
         self.uiPoseGB.toggled.connect(self.resizePoseInfo)
@@ -2436,7 +2506,7 @@ class BlurDeformDialog(Dialog):
         self.uiPosesTW.currentItemChanged.connect(self.refreshPoseInfo)
         self.uiPosesTW.itemChanged.connect(self.renamePose)
 
-        self.uiBlurNodesTW.multiSelection = False
+        self.treeHasMultiSelection = False
         self.uiBlurNodesTW.mousePressEvent = self.uiBlurNodesTWMPE
         self.uiBlurNodesTW.itemClicked.connect(self.changedSelection)
 
@@ -2454,14 +2524,14 @@ class BlurDeformDialog(Dialog):
         """Set the icons for some buttons"""
         for nameBtn in ["PoseBTN", "FrameBTN", "BlurNodeBTN"]:
             for nm in ["Add", "Delete"]:
-                btn = self.__dict__["ui{0}{1}".format(nm, nameBtn)]
+                btn = self.__dict__[f"ui{nm}{nameBtn}"]
                 btn.setIcon(utils.ICONS[nm])
                 if (nameBtn, nm) == ("FrameBTN", "Add"):
                     btn.setIcon(utils.ICONS["addFrame"])
                 btn.setText("")
 
         for nameBtn in ["AddMeshToBlurNode", "RmvMeshToBlurNode"]:
-            btn = self.__dict__["ui{}BTN".format(nameBtn)]
+            btn = self.__dict__[f"ui{nameBtn}BTN"]
             btn.setIcon(utils.ICONS[nameBtn])
             btn.setText("")
 
@@ -2469,7 +2539,7 @@ class BlurDeformDialog(Dialog):
             self.__dict__["ui" + nm + "TW"].setRootIsDecorated(False)
 
     def uiFramesTWMPE(self, event):
-        if event.button() == QtCore.Qt.MouseButton.MidButton:
+        if event.button() == QtCore.Qt.MouseButton.MiddleButton:
             pos = event.pos()
             self.clickedItem = self.uiFramesTW.itemAt(pos)
             self.jumpToFrame()
@@ -2477,39 +2547,45 @@ class BlurDeformDialog(Dialog):
 
     def uiBlurNodesTWMPE(self, *args):
         shiftPressed = args[0].modifiers() == QtCore.Qt.KeyboardModifier.ShiftModifier
-        ctrlPressed = shiftPressed or (args[0].modifiers() == QtCore.Qt.KeyboardModifier.ControlModifier)
+        ctrlPressed = shiftPressed or (
+            args[0].modifiers() == QtCore.Qt.KeyboardModifier.ControlModifier
+        )
 
         if ctrlPressed:
             if shiftPressed:
-                self.uiBlurNodesTW.setSelectionMode(3)
+                self.uiBlurNodesTW.setSelectionMode(
+                    QtWidgets.QAbstractItemView.SelectionMode.ExtendedSelection
+                )
             else:
                 self.uiBlurNodesTW.setSelectionMode(
-                    2
-                )  # QtWidgets.QAbstractView.MultiSelection)
+                    QtWidgets.QAbstractItemView.SelectionMode.MultiSelection
+                )
             with extraWidgets.toggleBlockSignals(
                 [self.uiBlurNodesTW, self.uiPosesTW, self.uiFramesTW]
             ):
                 self.uiPosesTW.clear()
                 self.uiFramesTW.clear()
         else:
-            self.uiBlurNodesTW.setSelectionMode(1)
-        self.uiBlurNodesTW.multiSelection = ctrlPressed
+            self.uiBlurNodesTW.setSelectionMode(
+                QtWidgets.QAbstractItemView.SelectionMode.SingleSelection
+            )
+        self.treeHasMultiSelection = ctrlPressed
         QtWidgets.QTreeWidget.mousePressEvent(self.uiBlurNodesTW, *args)
 
     def selectProximityKey(self):
         if self.applyScriptJob:
-            currTime = cmds.currentTime(q=True)
+            currTime = cmds.currentTime(query=True)
             self.selectFrameTime(currTime)
         else:
             self.applyScriptJob = True
 
     def addtheCallBack(self):
         self.playBackScript = cmds.scriptJob(
-            e=["playbackRangeChanged", self.blurTimeSlider.updateKeys],
+            event=["playbackRangeChanged", self.blurTimeSlider.updateKeys],
             protected=True,
         )
         self.timeSliderChange = cmds.scriptJob(
-            e=["timeChanged", self.selectProximityKey], protected=True
+            event=["timeChanged", self.selectProximityKey], protected=True
         )
 
     def deleteScriptJob(self):
@@ -2517,7 +2593,7 @@ class BlurDeformDialog(Dialog):
         cmds.scriptJob(kill=self.timeSliderChange, force=True)
 
     def refreshForShow(self):
-        if not cmds.pluginInfo("blurdeform", q=True, loaded=True):
+        if not cmds.pluginInfo("blurdeform", query=True, loaded=True):
             cmds.loadPlugin("blurdeform")
 
         if self.addTimeLine:
@@ -2533,9 +2609,9 @@ class BlurDeformDialog(Dialog):
 
     def showEvent(self, event):
         self.refreshForShow()
-        super(BlurDeformDialog, self).showEvent(event)
+        super().showEvent(event)
 
     def closeEvent(self, event):
         if self.addTimeLine:
             self.deleteScriptJob()
-        super(BlurDeformDialog, self).closeEvent(event)
+        super().closeEvent(event)

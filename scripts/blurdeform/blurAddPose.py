@@ -1,5 +1,8 @@
-from Qt import QtCore, QtWidgets, QtCompat
+from typing import TYPE_CHECKING
+
 from maya import cmds
+from Qt import QtCompat, QtCore, QtWidgets
+
 from .utils import getUiFile
 
 try:
@@ -8,12 +11,26 @@ try:
 except ImportError:
     Dialog = QtWidgets.QDialog
 
+if TYPE_CHECKING:
+    Dialog = QtWidgets.QDialog
+
 
 class BlurAddPose(Dialog):
+    if TYPE_CHECKING:
+        uiAddPoseBTN: QtWidgets.QPushButton
+        uiLocalDeformationRB: QtWidgets.QRadioButton
+        uiPickTransformBTN: QtWidgets.QPushButton
+        uiPoseNameLE: QtWidgets.QLineEdit
+        uiTangentDeformationRB: QtWidgets.QRadioButton
+        uiTransformLE: QtWidgets.QLineEdit
+        uiUseTransformLBL: QtWidgets.QLabel
+        uiWarningExistPoseNameLabel: QtWidgets.QLabel
+        uiWarningLabel: QtWidgets.QLabel
+
     def closeEvent(self, event):
         for el in self.parentWindow.toRestore:
             el.setEnabled(True)
-        super(BlurAddPose, self).closeEvent(event)
+        super().closeEvent(event)
 
     def addNewPose(self):
         newName = str(self.uiPoseNameLE.text())
@@ -29,7 +46,7 @@ class BlurAddPose(Dialog):
             self.close()
 
     def getSelectedTransform(self):
-        selection = cmds.ls(sl=True, tr=True)
+        selection = cmds.ls(selection=True, transforms=True)
         if selection:
             self.uiTransformLE.setText(selection[0])
 
@@ -49,8 +66,8 @@ class BlurAddPose(Dialog):
         self.uiPoseNameLE.selectAll()
 
     # ------------------- INIT ----------------------------------------------------
-    def __init__(self, parent=None):
-        super(BlurAddPose, self).__init__(parent)
+    def __init__(self, parent):
+        super().__init__(parent)
         # load the ui
         self.parentWindow = parent
         QtCompat.loadUi(getUiFile(__file__), self)
@@ -68,7 +85,9 @@ class BlurAddPose(Dialog):
         self.uiWarningLabel.setVisible(False)
         self.uiWarningExistPoseNameLabel.hide()
 
-        self.setWindowFlags(QtCore.Qt.WindowType.Tool | QtCore.Qt.WindowType.WindowStaysOnTopHint)
+        self.setWindowFlags(
+            QtCore.Qt.WindowType.Tool | QtCore.Qt.WindowType.WindowStaysOnTopHint
+        )
         self.setWindowTitle("Add New Pose")
 
         self.refreshWindow()
